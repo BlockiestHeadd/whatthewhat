@@ -29,17 +29,9 @@
   #banner { background: #fff3cd; color: #3a2e00; border: 1px solid #e0c36a; border-radius: 8px; padding: .6rem .8rem; margin: 1rem 0; }
   #status { min-height: 1.4em; margin-top: .6rem; color: var(--muted); }
   #status.error { color: var(--bad); }
-  #stageBar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
-  #stageBar a { color: var(--accent); }
-  #box { position: relative; }
-  #frame { width: 100%; height: 75vh; border: 1px solid var(--line); background: #000; border-radius: 8px; }
-  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
-             background: rgba(0,0,0,.55); color: #fff; padding: 1rem; pointer-events: none; border-radius: 8px; }
-  #loading[hidden] { display: none; }
   ul { list-style: none; padding: 0; margin: 0; }
   li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
   li .name { font-weight: 600; }
-  li.playing .name { color: var(--accent); }
   li .actions { display: flex; gap: .4rem; flex-shrink: 0; }
 </style>
 </head>
@@ -69,25 +61,9 @@
     <div id="status"></div>
   </section>
 
-  <section id="stage" class="card" hidden>
-    <div id="stageBar">
-      <strong id="title"></strong>
-      <span>
-        <button id="fsBtn">Fullscreen</button>
-        <a id="newTab" target="_blank" rel="noopener">Open in new tab</a>
-        <button id="closeBtn">Close</button>
-      </span>
-    </div>
-    <div id="box">
-      <iframe id="frame"
-        sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-fullscreen allow-popups allow-forms allow-modals"
-        allow="fullscreen; autoplay; gamepad; clipboard-write"></iframe>
-      <div id="loading" hidden>Loading game...</div>
-    </div>
-  </section>
-
   <h2>Your games</h2>
   <ul id="list"><li>Loading...</li></ul>
+  <p class="muted">Play opens the game in a new tab. If nothing opens, allow pop-ups for this site in your browser settings.</p>
   <p id="storage" class="muted"></p>
   <p class="muted">Safari can erase saved website data if you don't visit for about a week. Open this page now and then, or use Share &rarr; Add to Home Screen to keep your games.</p>
 
@@ -325,7 +301,7 @@ $('fileInput').addEventListener('change', () => {
     const items = await itemsFromFile(file);
     const meta = await saveGame(nameFor(file.name.replace(/\.[^.]+$/, '')), items);
     $('gameName').value = '';
-    setStatus('Added "' + meta.name + '". Press Play below.');
+    setStatus('Added "' + meta.name + '". Press Play below to open it in a new tab.');
     askPersist();
     await refresh();
   });
@@ -341,60 +317,54 @@ function codeItems() {
 $('saveCode').addEventListener('click', () => withBusy(async () => {
   const meta = await saveGame(nameFor('Pasted game'), codeItems());
   $('gameName').value = ''; $('code').value = '';
-  setStatus('Added "' + meta.name + '". Press Play below.');
+  setStatus('Added "' + meta.name + '". Press Play below to open it in a new tab.');
   askPersist();
   await refresh();
 }));
 
-$('runCode').addEventListener('click', () => withBusy(async () => {
-  const items = codeItems();
-  await removeGame('tmp');
-  const meta = await saveGame('Test run', items, { id: 'tmp', temp: true });
-  setStatus('');
-  await play(meta);
-}));
-
-// ---- Playing ----
-let currentId = null;
-const frame = $('frame');
-
+// ---- Playing (every game opens in its own tab) ----
 function playUrl(id, entry) {
   return new URL('play/' + id + '/' + entry.split('/').map(encodeURIComponent).join('/'), location.href).href;
 }
 
-async function play(game) {
-  try { await swReady; }
-  catch { setStatus("Can't play here: saved games need a normal tab over https.", true); return; }
-  currentId = game.id;
-  const url = playUrl(game.id, game.entry);
-  $('title').textContent = game.name;
-  $('newTab').href = url;
-  $('loading').hidden = false;
-  frame.src = url;
-  $('stage').hidden = false;
-  $('stage').scrollIntoView({ behavior: 'smooth' });
-  markPlaying();
+// Browsers only allow a new tab that opens straight from a tap, so it opens first
+// and the game is loaded into it a moment later.
+function openTab() {
+  try {
+    const tab = window.open('about:blank', '_blank');
+    if (tab) { try { tab.opener = null; } catch {} }
+    return tab;
+  } catch { return null; }
 }
 
-frame.addEventListener('load', () => { if (!frame.src.startsWith('about:')) $('loading').hidden = true; });
+const BLOCKED = 'Your browser blocked the new tab. Allow pop-ups for this site, then press Play again.';
 
-$('fsBtn').addEventListener('click', () => {
-  const fn = frame.requestFullscreen || frame.webkitRequestFullscreen;
-  if (fn) fn.call(frame); else setStatus('Fullscreen is not available here. Try "Open in new tab".');
-});
-$('closeBtn').addEventListener('click', () => {
-  frame.src = 'about:blank';
-  $('stage').hidden = true;
-  $('loading').hidden = true;
-  currentId = null;
-  markPlaying();
+async function play(game, tab) {
+  tab = tab || openTab();
+  if (!tab) { setStatus(BLOCKED, true); return; }
+  setStatus('');
+  try { await swReady; }
+  catch { tab.close(); setStatus("Can't play here: saved games need a normal tab over https.", true); return; }
+  tab.location.href = playUrl(game.id, game.entry);
+}
+
+$('runCode').addEventListener('click', () => {
+  if (busy) return;
+  if (!$('code').value.trim()) { setStatus('Error: Paste some HTML code first.', true); return; }
+  const tab = openTab(); // open it now, while the tap still counts
+  if (!tab) { setStatus(BLOCKED, true); return; }
+  withBusy(async () => {
+    try {
+      const items = codeItems();
+      await removeGame('tmp');
+      const meta = await saveGame('Test run', items, { id: 'tmp', temp: true });
+      setStatus('');
+      await play(meta, tab);
+    } catch (e) { tab.close(); throw e; }
+  });
 });
 
 // ---- The list ----
-function markPlaying() {
-  document.querySelectorAll('#list li').forEach(li => li.classList.toggle('playing', li.dataset.id === currentId));
-}
-
 async function refresh() {
   let games;
   try { games = await listGames(); }
@@ -404,7 +374,6 @@ async function refresh() {
   list.innerHTML = '';
   games.forEach(g => {
     const li = document.createElement('li');
-    li.dataset.id = g.id;
     const info = document.createElement('div');
     const name = document.createElement('div');
     name.className = 'name';
@@ -424,7 +393,6 @@ async function refresh() {
     delBtn.textContent = 'Delete';
     delBtn.onclick = async () => {
       if (!confirm('Delete "' + g.name + '" from this device?')) return;
-      if (currentId === g.id) $('closeBtn').click();
       await removeGame(g.id);
       refresh();
     };
@@ -433,7 +401,6 @@ async function refresh() {
     list.appendChild(li);
   });
   if (!games.length) list.innerHTML = '<li>No games yet. Add your first one above.</li>';
-  markPlaying();
   showStorage();
 }
 
