@@ -3,216 +3,283 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>Loading...</title>
+  <title>whatthewhat.run.place - Block Builder</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: #111827;
-      color: #f9fafb;
+      background: #0f172a;
+      color: #f8fafc;
       font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
-      gap: 14px;
-      padding: 16px;
-      touch-action: manipulation;
-      position: relative;
+      gap: 10px;
+      padding: 12px;
+      touch-action: none;
       overflow: hidden;
     }
-    .bg-loader {
-      position: fixed;
-      inset: 0;
+    .topbar {
+      width: min(94vw, 520px);
       display: flex;
-      flex-direction: column;
+      justify-content: space-between;
       align-items: center;
-      justify-content: center;
-      gap: 16px;
-      pointer-events: none;
-      z-index: 0;
-      opacity: 0.25;
+      font-size: 0.9rem;
+      color: #cbd5e1;
     }
-    .spinner {
-      width: 140px;
-      height: 140px;
-      border: 8px solid #374151;
-      border-top-color: #10b981;
-      border-radius: 50%;
-      animation: spin 1.1s linear infinite;
-    }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-    .game-wrap {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
-    }
-    h1 { font-size: 1.4rem; }
-    #hud { display: flex; gap: 20px; font-size: 1rem; color: #d1d5db; }
     canvas {
-      background: rgba(3, 7, 18, 0.9);
-      border: 2px solid #374151;
-      border-radius: 10px;
-      width: min(90vw, 360px);
-      height: min(90vw, 360px);
-      touch-action: none;
+      width: min(94vw, 520px);
+      height: min(64vh, 420px);
+      background: linear-gradient(#38bdf8 0%, #bae6fd 65%, #e0f2fe 100%);
+      border: 2px solid #334155;
+      border-radius: 12px;
+      display: block;
     }
-    .controls {
-      display: grid;
-      grid-template-columns: repeat(3, 64px);
-      grid-template-rows: repeat(2, 54px);
-      gap: 8px;
+    .hotbar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
     }
     button {
-      background: #1f2937;
-      color: #f9fafb;
-      border: 1px solid #4b5563;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 2px solid #475569;
       border-radius: 10px;
-      font-size: 1.2rem;
+      padding: 8px 12px;
+      font-size: 0.85rem;
       font-weight: 600;
       cursor: pointer;
     }
-    button:active { background: #374151; }
-    #up { grid-column: 2; grid-row: 1; }
-    #left { grid-column: 1; grid-row: 2; }
-    #down { grid-column: 2; grid-row: 2; }
-    #right { grid-column: 3; grid-row: 2; }
-    #restart {
-      padding: 10px 20px;
-      font-size: 0.95rem;
-      background: #10b981;
-      color: #030712;
-      border: none;
+    button.active {
+      border-color: #34d399;
+      background: #064e3b;
     }
   </style>
 </head>
 <body>
-  <div class="bg-loader" aria-hidden="true">
-    <div class="spinner"></div>
-    <span>Loading...</span>
+  <div class="topbar">
+    <span><strong>whatthewhat.run.place</strong></span>
+    <span id="blockCount">Blocks: 0</span>
   </div>
 
-  <div class="game-wrap">
-    <h1>whatthewhat.run.place</h1>
-    <div id="hud">
-      <span>Score: <strong id="score">0</strong></span>
-      <span id="status">Playing</span>
-    </div>
-    <canvas id="game" width="360" height="360"></canvas>
-    <div class="controls">
-      <button id="up" aria-label="Up">▲</button>
-      <button id="left" aria-label="Left">◀</button>
-      <button id="down" aria-label="Down">▼</button>
-      <button id="right" aria-label="Right">▶</button>
-    </div>
-    <button id="restart">Restart</button>
+  <canvas id="world" width="520" height="420"></canvas>
+
+  <div class="hotbar" id="hotbar"></div>
+
+  <div class="hotbar">
+    <button id="modeBtn" class="active">Mode: Place</button>
+    <button id="rotLeftBtn">Rotate ◀</button>
+    <button id="rotRightBtn">Rotate ▶</button>
+    <button id="resetBtn">Reset World</button>
   </div>
 
   <script>
-    const canvas = document.getElementById("game");
+    const canvas = document.getElementById("world");
     const ctx = canvas.getContext("2d");
-    const scoreEl = document.getElementById("score");
-    const statusEl = document.getElementById("status");
+    const hotbar = document.getElementById("hotbar");
+    const blockCountEl = document.getElementById("blockCount");
+    const modeBtn = document.getElementById("modeBtn");
 
-    const grid = 18;
-    const tile = canvas.width / grid;
-    let snake, dir, nextDir, food, score, alive, timer;
+    const SIZE = 8;
+    const STORAGE_KEY = "whatthewhat_voxels_v1";
 
-    function placeFood() {
-      do {
-        food = {
-          x: Math.floor(Math.random() * grid),
-          y: Math.floor(Math.random() * grid)
-        };
-      } while (snake.some((s) => s.x === food.x && s.y === food.y));
+    const PALETTE = [
+      { id: "grass", label: "Grass", top: "#4ade80", left: "#15803d", right: "#166534" },
+      { id: "dirt", label: "Dirt", top: "#a16207", left: "#713f12", right: "#5c3310" },
+      { id: "stone", label: "Stone", top: "#94a3b8", left: "#64748b", right: "#475569" },
+      { id: "wood", label: "Wood", top: "#d97706", left: "#b45309", right: "#92400e" },
+      { id: "brick", label: "Brick", top: "#f87171", left: "#dc2626", right: "#991b1b" },
+      { id: "water", label: "Water", top: "#38bdf8", left: "#0284c7", right: "#0369a1" }
+    ];
+
+    let selected = PALETTE[0].id;
+    let mode = "place";
+    let rotation = 0;
+    let blocks = new Map();
+    let drawnFaces = [];
+
+    function key(x, y, z) {
+      return `${x},${y},${z}`;
     }
 
-    function reset() {
-      snake = [{ x: 9, y: 9 }, { x: 8, y: 9 }, { x: 7, y: 9 }];
-      dir = { x: 1, y: 0 };
-      nextDir = { x: 1, y: 0 };
-      score = 0;
-      alive = true;
-      scoreEl.textContent = "0";
-      statusEl.textContent = "Playing";
-      placeFood();
-      clearInterval(timer);
-      timer = setInterval(step, 130);
-      draw();
+    function saveWorld() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(blocks.entries())));
+      blockCountEl.textContent = `Blocks: ${blocks.size}`;
     }
 
-    function setDir(x, y) {
-      if (x === -dir.x && y === -dir.y) return;
-      nextDir = { x, y };
-    }
-
-    function step() {
-      if (!alive) return;
-      dir = nextDir;
-      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
-      const hitWall = head.x < 0 || head.x >= grid || head.y < 0 || head.y >= grid;
-      const hitSelf = snake.some((s) => s.x === head.x && s.y === head.y);
-      if (hitWall || hitSelf) {
-        alive = false;
-        statusEl.textContent = "Game Over";
-        clearInterval(timer);
-        return;
+    function defaultWorld() {
+      blocks = new Map();
+      for (let x = 0; x < SIZE; x++) {
+        for (let z = 0; z < SIZE; z++) {
+          blocks.set(key(x, 0, z), "grass");
+        }
       }
-      snake.unshift(head);
-      if (head.x === food.x && head.y === food.y) {
-        score += 1;
-        scoreEl.textContent = String(score);
-        placeFood();
-      } else {
-        snake.pop();
+      blocks.set(key(3, 1, 3), "wood");
+      blocks.set(key(3, 2, 3), "wood");
+      blocks.set(key(4, 1, 3), "brick");
+      saveWorld();
+    }
+
+    function loadWorld() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultWorld();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) return defaultWorld();
+        blocks = new Map(parsed);
+        blockCountEl.textContent = `Blocks: ${blocks.size}`;
+      } catch {
+        defaultWorld();
       }
-      draw();
+    }
+
+    function rotateCoord(x, z) {
+      const m = SIZE - 1;
+      if (rotation === 0) return [x, z];
+      if (rotation === 1) return [m - z, x];
+      if (rotation === 2) return [m - x, m - z];
+      return [z, m - x];
+    }
+
+    const tileW = 28;
+    const tileH = 14;
+    const blockH = 18;
+    const originX = canvas.width / 2;
+    const originY = 185;
+
+    function project(rx, y, rz) {
+      return {
+        x: originX + (rx - rz) * tileW,
+        y: originY + (rx + rz) * tileH - y * blockH
+      };
+    }
+
+    function poly(points, fill) {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(15,23,42,0.28)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawnFaces = [];
 
-      ctx.fillStyle = "#ef4444";
-      ctx.fillRect(food.x * tile + 2, food.y * tile + 2, tile - 4, tile - 4);
+      const list = [];
+      for (const [k, type] of blocks.entries()) {
+        const [x, y, z] = k.split(",").map(Number);
+        const [rx, rz] = rotateCoord(x, z);
+        list.push({ x, y, z, rx, rz, type, depth: rx + rz + y * 0.01 });
+      }
+      list.sort((a, b) => a.depth - b.depth);
 
-      snake.forEach((seg, i) => {
-        ctx.fillStyle = i === 0 ? "#34d399" : "#10b981";
-        ctx.fillRect(seg.x * tile + 1, seg.y * tile + 1, tile - 2, tile - 2);
-      });
+      for (const b of list) {
+        const mat = PALETTE.find((p) => p.id === b.type) || PALETTE[0];
+        const pTop = project(b.rx, b.y + 1, b.rz);
+        const pRight = project(b.rx + 1, b.y + 1, b.rz);
+        const pBottom = project(b.rx + 1, b.y + 1, b.rz + 1);
+        const pLeft = project(b.rx, b.y + 1, b.rz + 1);
+
+        const bLeft = { x: pLeft.x, y: pLeft.y + blockH };
+        const bBottom = { x: pBottom.x, y: pBottom.y + blockH };
+        const bRight = { x: pRight.x, y: pRight.y + blockH };
+
+        const topPts = [pTop, pRight, pBottom, pLeft];
+        const leftPts = [pLeft, pBottom, bBottom, bLeft];
+        const rightPts = [pBottom, pRight, bRight, bBottom];
+
+        poly(leftPts, mat.left);
+        poly(rightPts, mat.right);
+        poly(topPts, mat.top);
+
+        drawnFaces.push({ pts: topPts, x: b.x, y: b.y, z: b.z, normal: [0, 1, 0] });
+        drawnFaces.push({ pts: leftPts, x: b.x, y: b.y, z: b.z, normal: [0, 0, 1] });
+        drawnFaces.push({ pts: rightPts, x: b.x, y: b.y, z: b.z, normal: [1, 0, 0] });
+      }
     }
 
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowUp" || e.key === "w") setDir(0, -1);
-      if (e.key === "ArrowDown" || e.key === "s") setDir(0, 1);
-      if (e.key === "ArrowLeft" || e.key === "a") setDir(-1, 0);
-      if (e.key === "ArrowRight" || e.key === "d") setDir(1, 0);
+    function pointInPoly(px, py, pts) {
+      let inside = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i].x, yi = pts[i].y;
+        const xj = pts[j].x, yj = pts[j].y;
+        const intersect = ((yi > py) !== (yj > py)) &&
+          (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+
+      for (let i = drawnFaces.length - 1; i >= 0; i--) {
+        const f = drawnFaces[i];
+        if (!pointInPoly(px, py, f.pts)) continue;
+
+        if (mode === "break") {
+          if (f.y > 0 || blocks.size > 1) {
+            blocks.delete(key(f.x, f.y, f.z));
+            saveWorld();
+            draw();
+          }
+        } else {
+          const nx = f.x + f.normal[0];
+          const ny = f.y + f.normal[1];
+          const nz = f.z + f.normal[2];
+          if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < 8) {
+            blocks.set(key(nx, ny, nz), selected);
+            saveWorld();
+            draw();
+          }
+        }
+        return;
+      }
     });
 
-    document.getElementById("up").addEventListener("click", () => setDir(0, -1));
-    document.getElementById("down").addEventListener("click", () => setDir(0, 1));
-    document.getElementById("left").addEventListener("click", () => setDir(-1, 0));
-    document.getElementById("right").addEventListener("click", () => setDir(1, 0));
-    document.getElementById("restart").addEventListener("click", reset);
+    PALETTE.forEach((mat) => {
+      const btn = document.createElement("button");
+      btn.textContent = mat.label;
+      if (mat.id === selected) btn.classList.add("active");
+      btn.addEventListener("click", () => {
+        selected = mat.id;
+        hotbar.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+      });
+      hotbar.appendChild(btn);
+    });
 
-    let startX = 0, startY = 0;
-    canvas.addEventListener("touchstart", (e) => {
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-    }, { passive: true });
-    canvas.addEventListener("touchend", (e) => {
-      const dx = e.changedTouches[0].clientX - startX;
-      const dy = e.changedTouches[0].clientY - startY;
-      if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
-      if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
-      else setDir(0, dy > 0 ? 1 : -1);
-    }, { passive: true });
+    modeBtn.addEventListener("click", () => {
+      mode = mode === "place" ? "break" : "place";
+      modeBtn.textContent = mode === "place" ? "Mode: Place" : "Mode: Break";
+    });
 
-    reset();
+    document.getElementById("rotLeftBtn").addEventListener("click", () => {
+      rotation = (rotation + 3) % 4;
+      draw();
+    });
+
+    document.getElementById("rotRightBtn").addEventListener("click", () => {
+      rotation = (rotation + 1) % 4;
+      draw();
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      defaultWorld();
+      draw();
+    });
+
+    loadWorld();
+    draw();
   </script>
 </body>
 </html>
