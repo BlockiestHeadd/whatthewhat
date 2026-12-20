@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Math Facts Practice</title>
+<style>
+  :root { --bg:#f5f7fb; --card:#fff; --text:#1d2433; --muted:#667085; --accent:#3b6cf6; --good:#1a9d55; --bad:#d92d20; --line:#dfe3ec; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1b202b; --text:#e8ecf4; --muted:#9aa4b5; --accent:#6f93ff; --good:#3ecf82; --bad:#ff6b62; --line:#2c3342; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem;
+         font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  main { width: 100%; max-width: 520px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1.5rem; }
+  h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+  h2 { margin: 0 0 .5rem; }
+  h3 { margin: 1rem 0 .4rem; }
+  p.sub { margin: 0 0 1.25rem; color: var(--muted); }
+  label { display: block; margin: 1rem 0 .4rem; font-weight: 600; }
+  button, select, input { font: inherit; }
+  button { padding: .7rem 1.1rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  select { width: 100%; padding: .7rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  .ops { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1.25rem; }
+  .row .primary { flex: 1; }
+  .stats { display: flex; justify-content: space-between; color: var(--muted); font-size: .95rem; }
+  .question { font-size: 3rem; font-weight: 700; text-align: center; margin: 1.5rem 0 1rem; letter-spacing: .02em; }
+  #answer { width: 100%; padding: .8rem; font-size: 2rem; text-align: center; border-radius: 12px; border: 2px solid var(--line);
+            background: var(--card); color: var(--text); }
+  #answer:focus { outline: none; border-color: var(--accent); }
+  .feedback { min-height: 1.6em; margin-top: .75rem; text-align: center; font-weight: 600; }
+  .feedback.good { color: var(--good); }
+  .feedback.bad { color: var(--bad); }
+  #missedList { padding-left: 1.2rem; margin: 0; }
+  #missedList li { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <section id="setup">
+    <h1>Math Facts Practice</h1>
+    <p class="sub">Pick what to practice, then try to beat your best score.</p>
+
+    <label>Operations</label>
+    <div class="ops" id="ops">
+      <button type="button" data-op="add" aria-pressed="true">+ Add</button>
+      <button type="button" data-op="sub" aria-pressed="false">&minus; Subtract</button>
+      <button type="button" data-op="mul" aria-pressed="false">&times; Multiply</button>
+      <button type="button" data-op="div" aria-pressed="false">&divide; Divide</button>
+    </div>
+
+    <label for="max">Numbers up to</label>
+    <select id="max">
+      <option value="5">5</option>
+      <option value="10" selected>10</option>
+      <option value="12">12</option>
+      <option value="20">20</option>
+    </select>
+
+    <label for="count">Number of questions</label>
+    <select id="count">
+      <option value="10" selected>10</option>
+      <option value="20">20</option>
+      <option value="50">50</option>
+    </select>
+
+    <div class="row"><button id="start" class="primary">Start</button></div>
+  </section>
+
+  <section id="quiz" hidden>
+    <div class="stats"><span id="prog"></span><span id="timer">0:00</span><span id="streak"></span></div>
+    <div id="question" class="question"></div>
+    <input id="answer" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocapitalize="off" aria-label="Your answer">
+    <div id="feedback" class="feedback" aria-live="polite"></div>
+    <div class="row"><button id="check" class="primary">Check</button><button id="quit">Quit</button></div>
+  </section>
+
+  <section id="results" hidden>
+    <h2 id="score"></h2>
+    <p id="summary"></p>
+    <p id="record"></p>
+    <div id="missedBox" hidden>
+      <h3>Practice these again</h3>
+      <ul id="missedList"></ul>
+    </div>
+    <div class="row">
+      <button id="redo" class="primary" hidden>Practice missed facts</button>
+      <button id="again">Play again</button>
+      <button id="back">Change settings</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const SYMBOL = { add: '+', sub: '\u2212', mul: '\u00d7', div: '\u00f7' };
+const chosen = new Set(['add']);
+let quiz = null, timerId = null, advanceId = null;
+
+function show(name) {
+  ['setup', 'quiz', 'results'].forEach(s => { $(s).hidden = s !== name; });
+}
+
+const fmtTime = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const rand = n => Math.floor(Math.random() * (n + 1)); // 0..n
+
+// ---- Setup ----
+document.querySelectorAll('#ops button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const op = btn.dataset.op;
+    if (chosen.has(op)) { if (chosen.size > 1) chosen.delete(op); } else chosen.add(op);
+    document.querySelectorAll('#ops button').forEach(b => b.setAttribute('aria-pressed', chosen.has(b.dataset.op)));
+  });
+});
+
+function makeFact(op, max) {
+  if (op === 'add') { const a = rand(max), b = rand(max); return { text: a + ' + ' + b, answer: a + b }; }
+  if (op === 'sub') { const a = rand(max), b = rand(a); return { text: a + ' \u2212 ' + b, answer: a - b }; }
+  if (op === 'mul') { const a = rand(max), b = rand(max); return { text: a + ' \u00d7 ' + b, answer: a * b }; }
+  const b = 1 + rand(max - 1), q = rand(max);
+  return { text: (b * q) + ' \u00f7 ' + b, answer: q };
+}
+
+function buildFacts(ops, max, count) {
+  const seen = new Set(), facts = [];
+  let collisions = 0;
+  while (facts.length < count) {
+    const f = makeFact(ops[rand(ops.length - 1)], max);
+    if (seen.has(f.text) && collisions++ < 500) continue; // avoid repeats when there are enough different facts
+    seen.add(f.text);
+    facts.push(f);
+  }
+  return facts;
+}
+
+function currentSettings() {
+  return { ops: [...chosen], max: Number($('max').value), count: Number($('count').value), practice: false };
+}
+
+$('start').addEventListener('click', () => {
+  const s = currentSettings();
+  begin(buildFacts(s.ops, s.max, s.count), s);
+});
+
+// ---- Quiz ----
+function begin(facts, settings) {
+  clearTimeout(advanceId);
+  quiz = { facts, settings, i: 0, correct: 0, streak: 0, bestStreak: 0, missed: [], start: Date.now(), locked: false };
+  show('quiz');
+  clearInterval(timerId);
+  $('timer').textContent = '0:00';
+  timerId = setInterval(() => { $('timer').textContent = fmtTime((Date.now() - quiz.start) / 1000); }, 500);
+  showQuestion();
+}
+
+function showQuestion() {
+  quiz.locked = false;
+  const f = quiz.facts[quiz.i];
+  $('prog').textContent = 'Question ' + (quiz.i + 1) + ' of ' + quiz.facts.length;
+  $('streak').textContent = quiz.streak >= 3 ? quiz.streak + ' in a row!' : '';
+  $('question').textContent = f.text + ' = ?';
+  $('answer').value = '';
+  $('answer').disabled = false;
+  $('feedback').textContent = '';
+  $('feedback').className = 'feedback';
+  $('check').textContent = 'Check';
+  $('answer').focus();
+}
+
+function next() {
+  clearTimeout(advanceId);
+  quiz.i++;
+  if (quiz.i >= quiz.facts.length) finish(); else showQuestion();
+}
+
+function submit() {
+  if (!quiz) return;
+  if (quiz.locked) { next(); return; }
+  const raw = $('answer').value.trim();
+  if (!/^\d+$/.test(raw)) return;
+  const f = quiz.facts[quiz.i];
+  quiz.locked = true;
+  $('answer').disabled = true;
+  if (Number(raw) === f.answer) {
+    quiz.correct++;
+    quiz.streak++;
+    quiz.bestStreak = Math.max(quiz.bestStreak, quiz.streak);
+    $('feedback').textContent = 'Correct!';
+    $('feedback').className = 'feedback good';
+    advanceId = setTimeout(next, 700);
+  } else {
+    quiz.streak = 0;
+    quiz.missed.push(f);
+    $('feedback').textContent = 'Not quite: ' + f.text + ' = ' + f.answer;
+    $('feedback').className = 'feedback bad';
+    $('check').textContent = 'Next';
+    $('check').focus();
+  }
+}
+
+$('check').addEventListener('click', submit);
+$('answer').addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+$('quit').addEventListener('click', () => {
+  clearInterval(timerId); clearTimeout(advanceId); quiz = null; show('setup');
+});
+
+// ---- Results ----
+function loadRecords() {
+  try { return JSON.parse(localStorage.getItem('mathfacts-best') || '{}'); } catch { return {}; }
+}
+function saveRecords(r) {
+  try { localStorage.setItem('mathfacts-best', JSON.stringify(r)); } catch {}
+}
+
+function finish() {
+  clearInterval(timerId);
+  const secs = (Date.now() - quiz.start) / 1000;
+  const total = quiz.facts.length;
+  const pct = Math.round((quiz.correct / total) * 100);
+  $('score').textContent = quiz.correct + ' out of ' + total + ' (' + pct + '%)';
+  $('summary').textContent = 'Time: ' + fmtTime(secs) + '  |  Average: ' + (secs / total).toFixed(1) +
+    ' s per question  |  Longest streak: ' + quiz.bestStreak;
+
+  let recordText = '';
+  if (!quiz.settings.practice) {
+    const key = [...quiz.settings.ops].sort().join('+') + '|' + quiz.settings.max + '|' + quiz.settings.count;
+    const records = loadRecords();
+    const old = records[key];
+    if (!old || quiz.correct > old.score || (quiz.correct === old.score && secs < old.secs)) {
+      records[key] = { score: quiz.correct, secs: Math.round(secs) };
+      saveRecords(records);
+      recordText = old ? 'New best for these settings!' : 'First score saved for these settings.';
+    } else {
+      recordText = 'Best for these settings: ' + old.score + ' out of ' + total + ' in ' + fmtTime(old.secs);
+    }
+  }
+  $('record').textContent = recordText;
+
+  $('missedList').innerHTML = '';
+  quiz.missed.forEach(f => {
+    const li = document.createElement('li');
+    li.textContent = f.text + ' = ' + f.answer;
+    $('missedList').appendChild(li);
+  });
+  $('missedBox').hidden = !quiz.missed.length;
+  $('redo').hidden = !quiz.missed.length;
+  show('results');
+}
+
+$('again').addEventListener('click', () => {
+  const s = Object.assign({}, quiz.settings, { practice: false });
+  begin(buildFacts(s.ops, s.max, s.count), s);
+});
+$('redo').addEventListener('click', () => {
+  const facts = quiz.missed.slice().sort(() => Math.random() - 0.5);
+  begin(facts, Object.assign({}, quiz.settings, { practice: true }));
+});
+$('back').addEventListener('click', () => show('setup'));
+</script>
+</body>
+</html>
