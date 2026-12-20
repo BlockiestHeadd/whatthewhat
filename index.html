@@ -7,14 +7,22 @@
 <style>
   body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
   button { padding: .5rem 1rem; font-size: 1rem; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
   input[type=password] { padding: .5rem; font-size: 1rem; margin-left: .5rem; }
+  #banner { background: #fff3cd; border: 1px solid #e0c36a; border-radius: 6px; padding: .6rem .8rem; margin: 1rem 0; }
   #status { color: #555; min-height: 1.5em; margin: .5rem 0; }
   #status.error { color: #b00020; }
-  progress { width: 100%; }
+  progress { width: 100%; height: 14px; }
   #stage { margin: 1rem 0; }
   #stageBar { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; }
+  #box { position: relative; }
   #frame { width: 100%; height: 70vh; border: 1px solid #888; background: #000; }
   #player { width: 100%; max-height: 70vh; background: #000; }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+             background: rgba(0,0,0,.55); color: #fff; font-size: 1.1rem; text-align: center; padding: 1rem;
+             pointer-events: none; }
+  #loading[hidden] { display: none; }
+  #loading.error { background: rgba(120,0,20,.85); }
   ul { list-style: none; padding: 0; }
   li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid #ddd; }
   li.playing .label { font-weight: bold; }
@@ -25,8 +33,11 @@
   <h1>Shared Library</h1>
   <p>Add a <b>.zip</b> game (it needs an <code>index.html</code>, or a single <code>.html</code> file, inside) or an <b>audio/video</b> file. It shows up below and everyone can play it.</p>
 
+  <div id="banner" hidden></div>
+
   <div>
     <button id="addBtn">Add a file (.zip, audio or video)</button>
+    <button id="cancelBtn" hidden>Cancel upload</button>
     <input type="password" id="pw" placeholder="Upload password" hidden>
     <input type="file" id="fileInput" hidden>
   </div>
@@ -38,69 +49,230 @@
       <strong id="title"></strong>
       <span><button id="fsBtn">Fullscreen</button> <button id="closeBtn">Close</button></span>
     </div>
-    <iframe id="frame" hidden
-      sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-fullscreen allow-popups allow-forms"
-      allow="fullscreen; autoplay; gamepad; clipboard-write"></iframe>
-    <video id="player" controls playsinline hidden></video>
+    <div id="box">
+      <iframe id="frame" hidden
+        sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-fullscreen allow-popups allow-forms"
+        allow="fullscreen; autoplay; gamepad; clipboard-write"></iframe>
+      <video id="player" controls playsinline preload="auto" hidden></video>
+      <div id="loading" hidden></div>
+    </div>
   </section>
 
   <h2>Library</h2>
-  <ul id="list"></ul>
+  <ul id="list"><li>Loading library...</li></ul>
 
 <script>
 const $ = id => document.getElementById(id);
-const addBtn = $('addBtn'), fileInput = $('fileInput'), pw = $('pw'), bar = $('bar'), statusEl = $('status');
+const addBtn = $('addBtn'), cancelBtn = $('cancelBtn'), fileInput = $('fileInput'), pw = $('pw');
+const bar = $('bar'), statusEl = $('status');
 const stage = $('stage'), frame = $('frame'), player = $('player'), list = $('list');
+const banner = $('banner'), loadingEl = $('loading');
 const ALLOWED = /\.(zip|mp3|wav|ogg|m4a|aac|flac|mp4|webm|mov|m4v)$/i;
+const MAX_RETRIES = 6;
+const RETRYABLE = [408, 409, 429, 500, 502, 503, 504];
 let passwordRequired = false;
 let currentId = null;
+let uploading = false;
+let cancelled = false;
+let currentXhr = null;
+
+const mb = n => (n / 1048576).toFixed(1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fatal = msg => Object.assign(new Error(msg), { fatal: true });
+
+function fmtTime(s) {
+  s = Math.max(0, Math.round(s));
+  if (s >= 3600) return Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+  if (s >= 60) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  return s + ' s';
+}
 
 function setStatus(msg, isError) {
   statusEl.textContent = msg;
   statusEl.className = isError ? 'error' : '';
 }
 
-fetch('/api/config').then(r => r.json()).then(c => {
-  passwordRequired = c.passwordRequired;
-  pw.hidden = !passwordRequired;
-});
+function setLoading(msg, isError) {
+  loadingEl.textContent = msg || '';
+  loadingEl.className = isError ? 'error' : '';
+  loadingEl.hidden = !msg;
+}
+
+// ---- Server check ----
+fetch('/api/config', { cache: 'no-store' })
+  .then(r => r.json())
+  .then(c => { passwordRequired = !!c.passwordRequired; pw.hidden = !passwordRequired; })
+  .catch(() => {});
+
+function serverDown() {
+  banner.textContent = "Can't reach the upload server. If you just deployed, wait a minute and reload. " +
+    "If it keeps happening, your host may not be running server.js (it needs Node.js).";
+  banner.hidden = false;
+}
+
+// ---- Uploading (in small pieces, so a bad connection can't freeze it) ----
+function explainFailure(status, data) {
+  if (data && data.error) return data.error;
+  if (status === 0) return "Can't reach the server. If this site's host only serves web pages (no Node.js), uploads can't work there.";
+  if (status === 404 || status === 405) return "The server isn't running here, so uploads can't work. The host needs to run server.js (Node.js).";
+  if (status === 413) return 'The host says this is too big. Try a smaller file.';
+  if (status === 502 || status === 503 || status === 504) return 'The host timed out. Try again in a minute.';
+  return 'Upload failed (error ' + status + ').';
+}
+
+function request(method, url, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    currentXhr = xhr;
+    xhr.open(method, url);
+    Object.entries(opts.headers || {}).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+    xhr.timeout = opts.timeout || 30000;
+    if (opts.onProgress) xhr.upload.onprogress = e => { if (e.lengthComputable) opts.onProgress(e.loaded); };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch {}
+      resolve({ status: xhr.status, data });
+    };
+    xhr.onerror = () => reject(new Error('network'));
+    xhr.ontimeout = () => reject(new Error('timeout'));
+    xhr.onabort = () => reject(fatal('Upload cancelled'));
+    xhr.send(opts.body || null);
+  });
+}
+
+async function doUpload(file) {
+  const auth = { 'x-upload-password': pw.value };
+  setStatus('Contacting the server...');
+
+  // 1. Start. If there is no server, this fails within seconds instead of hanging.
+  let start;
+  try {
+    start = await request('POST', '/upload/start', {
+      headers: Object.assign({ 'content-type': 'application/json' }, auth),
+      body: JSON.stringify({ name: file.name, size: file.size }),
+      timeout: 15000
+    });
+  } catch (e) {
+    if (e.fatal) throw e;
+    serverDown();
+    throw fatal(explainFailure(0));
+  }
+  if (start.status !== 200 || !start.data.uploadId) {
+    if (start.status === 404 || start.status === 405) serverDown();
+    throw fatal(explainFailure(start.status, start.data));
+  }
+  const uploadId = start.data.uploadId;
+  const chunkSize = start.data.chunkSize || 1048576;
+
+  // 2. Send the file piece by piece.
+  const t0 = Date.now();
+  let offset = 0;
+  let ema = 0; // smoothed upload speed in bytes per second
+
+  function showProgress(sent) {
+    bar.value = (sent / file.size) * 100;
+    const secs = (Date.now() - t0) / 1000;
+    const speed = ema || (secs > 0 ? sent / secs : 0);
+    const left = speed > 0 ? (file.size - sent) / speed : 0;
+    setStatus('Uploading ' + file.name + ': ' + Math.round(bar.value) + '% (' + mb(sent) + ' of ' + mb(file.size) + ' MB)' +
+      (speed ? ' - ' + mb(speed) + ' MB/s' : '') +
+      (speed && sent < file.size ? ' - about ' + fmtTime(left) + ' left' : ''));
+  }
+  showProgress(0);
+
+  while (offset < file.size) {
+    const blob = file.slice(offset, Math.min(offset + chunkSize, file.size));
+    const chunkStart = offset;
+    const t1 = Date.now();
+    let attempt = 0;
+    for (;;) {
+      if (cancelled) throw fatal('Upload cancelled');
+      let res = null;
+      try {
+        res = await request('POST', '/upload/chunk?uploadId=' + uploadId + '&offset=' + chunkStart, {
+          headers: Object.assign({ 'content-type': 'application/octet-stream' }, auth),
+          body: blob,
+          timeout: 45000, // a piece that takes longer than this is treated as stalled and resent
+          onProgress: loaded => showProgress(chunkStart + loaded)
+        });
+      } catch (e) {
+        if (e.fatal) throw e;
+      }
+      if (res && (res.status === 200 || res.status === 409) && typeof res.data.received === 'number') {
+        offset = res.data.received; // the server is always right about how much it has
+        break;
+      }
+      if (res && !RETRYABLE.includes(res.status)) throw fatal(explainFailure(res.status, res.data));
+      attempt++;
+      if (attempt > MAX_RETRIES) throw fatal('Your connection is too slow or keeps dropping. Try again on better Wi-Fi.');
+      setStatus('Connection hiccup, retrying (' + attempt + ' of ' + MAX_RETRIES + ')...');
+      await sleep(Math.min(1000 * attempt, 5000));
+    }
+    const gained = offset - chunkStart;
+    if (gained > 0) {
+      const inst = gained / Math.max((Date.now() - t1) / 1000, 0.05);
+      ema = ema ? 0.6 * ema + 0.4 * inst : inst;
+    }
+    showProgress(offset);
+  }
+
+  // 3. Finish. The server unpacks zips here, which can take a little while.
+  bar.removeAttribute('value'); // spinning bar
+  setStatus('Upload finished. The server is processing it (big files can take a bit)...');
+  let done;
+  try {
+    done = await request('POST', '/upload/finish?uploadId=' + uploadId, { headers: auth, timeout: 10 * 60 * 1000 });
+  } catch (e) {
+    if (e.fatal) throw e;
+    throw fatal('Lost the connection while finishing. Check the library below, your file may have been added.');
+  }
+  if (done.status !== 200 || !done.data.ok) throw fatal(explainFailure(done.status, done.data));
+}
 
 addBtn.addEventListener('click', () => {
+  if (uploading) return;
   if (passwordRequired && !pw.value) { setStatus('Enter the upload password first', true); pw.focus(); return; }
   fileInput.click();
 });
 
-fileInput.addEventListener('change', () => {
-  const file = fileInput.files[0];
-  fileInput.value = '';
-  if (!file) return;
-  if (!ALLOWED.test(file.name)) { setStatus('Please choose a .zip, audio or video file', true); return; }
-
-  const form = new FormData();
-  form.append('file', file);
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/upload');
-  xhr.setRequestHeader('x-upload-password', pw.value);
-  bar.hidden = false; bar.value = 0;
-  setStatus('Uploading ' + file.name + '...');
-  xhr.upload.onprogress = e => { if (e.lengthComputable) bar.value = (e.loaded / e.total) * 100; };
-  xhr.upload.onload = () => setStatus('Processing...');
-  xhr.onload = () => {
-    bar.hidden = true;
-    let data = {};
-    try { data = JSON.parse(xhr.responseText); } catch {}
-    if (xhr.status === 200 && data.ok) { setStatus('Added!'); loadList(); }
-    else setStatus('Error: ' + (data.error || 'Upload failed'), true);
-  };
-  xhr.onerror = () => { bar.hidden = true; setStatus('Error: could not reach the server', true); };
-  xhr.send(form);
+cancelBtn.addEventListener('click', () => {
+  cancelled = true;
+  if (currentXhr) currentXhr.abort();
 });
 
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files[0];
+  fileInput.value = '';
+  if (!file || uploading) return;
+  if (!ALLOWED.test(file.name)) { setStatus('Please choose a .zip, audio or video file', true); return; }
+
+  uploading = true;
+  cancelled = false;
+  addBtn.disabled = true;
+  cancelBtn.hidden = false;
+  bar.hidden = false;
+  bar.value = 0;
+  try {
+    await doUpload(file);
+    setStatus('Added! Press Play on it below.');
+    loadList();
+  } catch (e) {
+    setStatus('Error: ' + e.message, true);
+  } finally {
+    uploading = false;
+    addBtn.disabled = false;
+    cancelBtn.hidden = true;
+    bar.hidden = true;
+  }
+});
+
+// ---- Playing ----
 function stopAll() {
   player.pause();
   player.removeAttribute('src');
   player.load();
   frame.src = 'about:blank';
+  setLoading('');
 }
 
 function play(item) {
@@ -110,16 +282,34 @@ function play(item) {
   const isMedia = item.type === 'media';
   frame.hidden = isMedia;
   player.hidden = !isMedia;
+  stage.hidden = false;
+  setLoading(isMedia ? 'Loading...' : 'Loading game... big games can take a while the first time');
   if (isMedia) {
     player.src = item.url;
     player.play().catch(() => {});
   } else {
     frame.src = item.url;
   }
-  stage.hidden = false;
   stage.scrollIntoView({ behavior: 'smooth' });
   markPlaying();
 }
+
+player.addEventListener('canplay', () => setLoading(''));
+player.addEventListener('playing', () => setLoading(''));
+player.addEventListener('waiting', () => { if (player.getAttribute('src')) setLoading('Buffering...'); });
+player.addEventListener('error', () => {
+  if (!player.getAttribute('src')) return;
+  const code = player.error && player.error.code;
+  const msg = code === 2 ? 'Network problem while loading. Check your connection and try again.'
+    : code === 3 ? "This file is damaged or can't be decoded."
+    : code === 4 ? "Your browser can't play this format. Convert it to MP4 (H.264) or MP3 and upload it again."
+    : 'Could not load this file.';
+  setLoading(msg, true);
+});
+frame.addEventListener('load', () => {
+  if (frame.hidden || frame.src.startsWith('about:')) return;
+  setLoading('');
+});
 
 function markPlaying() {
   document.querySelectorAll('li').forEach(li => li.classList.toggle('playing', li.dataset.id === currentId));
@@ -128,12 +318,23 @@ function markPlaying() {
 $('fsBtn').onclick = () => {
   const el = player.hidden ? frame : player;
   if (el.requestFullscreen) el.requestFullscreen();
+  else if (el.webkitEnterFullscreen) el.webkitEnterFullscreen();
 };
 $('closeBtn').onclick = () => { stopAll(); stage.hidden = true; currentId = null; markPlaying(); };
 
+// ---- Library list ----
 async function loadList() {
-  let items = [];
-  try { items = await (await fetch('/api/games')).json(); } catch { return; }
+  let items;
+  try {
+    const res = await fetch('/api/games', { cache: 'no-store' });
+    items = await res.json();
+    if (!Array.isArray(items)) throw new Error('bad response');
+  } catch {
+    serverDown();
+    if (list.textContent.includes('Loading library')) list.innerHTML = "<li>Couldn't load the library.</li>";
+    return;
+  }
+  banner.hidden = true;
   list.innerHTML = '';
   items.forEach(g => {
     const li = document.createElement('li');
