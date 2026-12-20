@@ -1,1 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>whatthewhat - Snake</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111827;
+      color: #f9fafb;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 14px;
+      padding: 16px;
+      touch-action: manipulation;
+    }
+    h1 { font-size: 1.4rem; }
+    #hud { display: flex; gap: 20px; font-size: 1rem; color: #d1d5db; }
+    canvas {
+      background: #030712;
+      border: 2px solid #374151;
+      border-radius: 10px;
+      width: min(90vw, 360px);
+      height: min(90vw, 360px);
+      touch-action: none;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, 64px);
+      grid-template-rows: repeat(2, 54px);
+      gap: 8px;
+    }
+    button {
+      background: #1f2937;
+      color: #f9fafb;
+      border: 1px solid #4b5563;
+      border-radius: 10px;
+      font-size: 1.2rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:active { background: #374151; }
+    #up { grid-column: 2; grid-row: 1; }
+    #left { grid-column: 1; grid-row: 2; }
+    #down { grid-column: 2; grid-row: 2; }
+    #right { grid-column: 3; grid-row: 2; }
+    #restart {
+      padding: 10px 20px;
+      font-size: 0.95rem;
+      background: #10b981;
+      color: #030712;
+      border: none;
+    }
+  </style>
+</head>
+<body>
+  <h1>whatthewhat.run.place</h1>
+  <div id="hud">
+    <span>Score: <strong id="score">0</strong></span>
+    <span id="status">Playing</span>
+  </div>
+  <canvas id="game" width="360" height="360"></canvas>
+  <div class="controls">
+    <button id="up" aria-label="Up">▲</button>
+    <button id="left" aria-label="Left">◀</button>
+    <button id="down" aria-label="Down">▼</button>
+    <button id="right" aria-label="Right">▶</button>
+  </div>
+  <button id="restart">Restart</button>
 
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const statusEl = document.getElementById("status");
+
+    const grid = 18;
+    const tile = canvas.width / grid;
+    let snake, dir, nextDir, food, score, alive, timer;
+
+    function placeFood() {
+      do {
+        food = {
+          x: Math.floor(Math.random() * grid),
+          y: Math.floor(Math.random() * grid)
+        };
+      } while (snake.some((s) => s.x === food.x && s.y === food.y));
+    }
+
+    function reset() {
+      snake = [{ x: 9, y: 9 }, { x: 8, y: 9 }, { x: 7, y: 9 }];
+      dir = { x: 1, y: 0 };
+      nextDir = { x: 1, y: 0 };
+      score = 0;
+      alive = true;
+      scoreEl.textContent = "0";
+      statusEl.textContent = "Playing";
+      placeFood();
+      clearInterval(timer);
+      timer = setInterval(step, 130);
+      draw();
+    }
+
+    function setDir(x, y) {
+      if (x === -dir.x && y === -dir.y) return;
+      nextDir = { x, y };
+    }
+
+    function step() {
+      if (!alive) return;
+      dir = nextDir;
+      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+      const hitWall = head.x < 0 || head.x >= grid || head.y < 0 || head.y >= grid;
+      const hitSelf = snake.some((s) => s.x === head.x && s.y === head.y);
+      if (hitWall || hitSelf) {
+        alive = false;
+        statusEl.textContent = "Game Over";
+        clearInterval(timer);
+        return;
+      }
+      snake.unshift(head);
+      if (head.x === food.x && head.y === food.y) {
+        score += 1;
+        scoreEl.textContent = String(score);
+        placeFood();
+      } else {
+        snake.pop();
+      }
+      draw();
+    }
+
+    function draw() {
+      ctx.fillStyle = "#030712";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(food.x * tile + 2, food.y * tile + 2, tile - 4, tile - 4);
+
+      snake.forEach((seg, i) => {
+        ctx.fillStyle = i === 0 ? "#34d399" : "#10b981";
+        ctx.fillRect(seg.x * tile + 1, seg.y * tile + 1, tile - 2, tile - 2);
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" || e.key === "w") setDir(0, -1);
+      if (e.key === "ArrowDown" || e.key === "s") setDir(0, 1);
+      if (e.key === "ArrowLeft" || e.key === "a") setDir(-1, 0);
+      if (e.key === "ArrowRight" || e.key === "d") setDir(1, 0);
+    });
+
+    document.getElementById("up").addEventListener("click", () => setDir(0, -1));
+    document.getElementById("down").addEventListener("click", () => setDir(0, 1));
+    document.getElementById("left").addEventListener("click", () => setDir(-1, 0));
+    document.getElementById("right").addEventListener("click", () => setDir(1, 0));
+    document.getElementById("restart").addEventListener("click", reset);
+
+    let startX = 0, startY = 0;
+    canvas.addEventListener("touchstart", (e) => {
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+    }, { passive: true });
+    canvas.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+      if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+      else setDir(0, dy > 0 ? 1 : -1);
+    }, { passive: true });
+
+    reset();
+  </script>
+</body>
+</html>
