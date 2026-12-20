@@ -5,87 +5,159 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What The What</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
-  button { padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
-  #player { width: 100%; margin: 1rem 0; display: none; }
-  #status { color: #666; min-height: 1.5em; }
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+  button { padding: .5rem 1rem; font-size: 1rem; cursor: pointer; }
+  input[type=password] { padding: .5rem; font-size: 1rem; margin-left: .5rem; }
+  #status { color: #555; min-height: 1.5em; margin: .5rem 0; }
+  #status.error { color: #b00020; }
+  progress { width: 100%; }
+  #stage { margin: 1rem 0; }
+  #stageBar { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; }
+  #frame { width: 100%; height: 70vh; border: 1px solid #888; background: #000; }
+  #player { width: 100%; max-height: 70vh; background: #000; }
   ul { list-style: none; padding: 0; }
   li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid #ddd; }
-  li.playing { font-weight: bold; }
+  li.playing .label { font-weight: bold; }
+  .tag { font-size: .75rem; color: #666; border: 1px solid #bbb; border-radius: 4px; padding: 0 .4rem; margin-left: .5rem; }
 </style>
 </head>
 <body>
-  <h1>Shared Player</h1>
+  <h1>Shared Library</h1>
+  <p>Add a <b>.zip</b> game (it needs an <code>index.html</code>, or a single <code>.html</code> file, inside) or an <b>audio/video</b> file. It shows up below and everyone can play it.</p>
 
-  <button id="addBtn">Add a file</button>
-  <input type="file" id="fileInput" accept="audio/*,video/*" hidden>
+  <div>
+    <button id="addBtn">Add a file (.zip, audio or video)</button>
+    <input type="password" id="pw" placeholder="Upload password" hidden>
+    <input type="file" id="fileInput" accept=".zip,application/zip,application/x-zip-compressed,audio/*,video/*" hidden>
+  </div>
+  <progress id="bar" max="100" value="0" hidden></progress>
   <div id="status"></div>
 
-  <video id="player" controls playsinline></video>
+  <section id="stage" hidden>
+    <div id="stageBar">
+      <strong id="title"></strong>
+      <span><button id="fsBtn">Fullscreen</button> <button id="closeBtn">Close</button></span>
+    </div>
+    <iframe id="frame" hidden
+      sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-fullscreen allow-popups allow-forms"
+      allow="fullscreen; autoplay; gamepad; clipboard-write"></iframe>
+    <video id="player" controls playsinline hidden></video>
+  </section>
 
-  <h2>Uploaded files</h2>
+  <h2>Library</h2>
   <ul id="list"></ul>
 
 <script>
-const addBtn = document.getElementById('addBtn');
-const fileInput = document.getElementById('fileInput');
-const statusEl = document.getElementById('status');
-const player = document.getElementById('player');
-const list = document.getElementById('list');
+const $ = id => document.getElementById(id);
+const addBtn = $('addBtn'), fileInput = $('fileInput'), pw = $('pw'), bar = $('bar'), statusEl = $('status');
+const stage = $('stage'), frame = $('frame'), player = $('player'), list = $('list');
+const ALLOWED = /\.(zip|mp3|wav|ogg|m4a|aac|flac|mp4|webm|mov|m4v)$/i;
+let passwordRequired = false;
+let currentId = null;
 
-addBtn.addEventListener('click', () => fileInput.click());
-
-fileInput.addEventListener('change', async () => {
-  const file = fileInput.files[0];
-  if (!file) return;
-
-  // Play it right away on your own device
-  playUrl(URL.createObjectURL(file), file.name);
-
-  // Upload so everyone can play it
-  const form = new FormData();
-  form.append('file', file);
-  statusEl.textContent = 'Uploading...';
-  try {
-    const res = await fetch('/upload', { method: 'POST', body: form });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Upload failed');
-    statusEl.textContent = 'Uploaded!';
-    loadList();
-  } catch (err) {
-    statusEl.textContent = 'Error: ' + err.message;
-  }
-  fileInput.value = '';
-});
-
-function playUrl(url, name) {
-  player.style.display = 'block';
-  player.src = url;
-  player.play().catch(() => {});
-  document.querySelectorAll('li').forEach(li =>
-    li.classList.toggle('playing', li.dataset.name === name));
+function setStatus(msg, isError) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'error' : '';
 }
 
+fetch('/api/config').then(r => r.json()).then(c => {
+  passwordRequired = c.passwordRequired;
+  pw.hidden = !passwordRequired;
+});
+
+addBtn.addEventListener('click', () => {
+  if (passwordRequired && !pw.value) { setStatus('Enter the upload password first', true); pw.focus(); return; }
+  fileInput.click();
+});
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  fileInput.value = '';
+  if (!file) return;
+  if (!ALLOWED.test(file.name)) { setStatus('Please choose a .zip, audio or video file', true); return; }
+
+  const form = new FormData();
+  form.append('file', file);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/upload');
+  xhr.setRequestHeader('x-upload-password', pw.value);
+  bar.hidden = false; bar.value = 0;
+  setStatus('Uploading ' + file.name + '...');
+  xhr.upload.onprogress = e => { if (e.lengthComputable) bar.value = (e.loaded / e.total) * 100; };
+  xhr.upload.onload = () => setStatus('Processing...');
+  xhr.onload = () => {
+    bar.hidden = true;
+    let data = {};
+    try { data = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 200 && data.ok) { setStatus('Added!'); loadList(); }
+    else setStatus('Error: ' + (data.error || 'Upload failed'), true);
+  };
+  xhr.onerror = () => { bar.hidden = true; setStatus('Error: could not reach the server', true); };
+  xhr.send(form);
+});
+
+function stopAll() {
+  player.pause();
+  player.removeAttribute('src');
+  player.load();
+  frame.src = 'about:blank';
+}
+
+function play(item) {
+  stopAll();
+  currentId = item.id;
+  $('title').textContent = item.name;
+  const isMedia = item.type === 'media';
+  frame.hidden = isMedia;
+  player.hidden = !isMedia;
+  if (isMedia) {
+    player.src = item.url;
+    player.play().catch(() => {});
+  } else {
+    frame.src = item.url;
+  }
+  stage.hidden = false;
+  stage.scrollIntoView({ behavior: 'smooth' });
+  markPlaying();
+}
+
+function markPlaying() {
+  document.querySelectorAll('li').forEach(li => li.classList.toggle('playing', li.dataset.id === currentId));
+}
+
+$('fsBtn').onclick = () => {
+  const el = player.hidden ? frame : player;
+  if (el.requestFullscreen) el.requestFullscreen();
+};
+$('closeBtn').onclick = () => { stopAll(); stage.hidden = true; currentId = null; markPlaying(); };
+
 async function loadList() {
-  const res = await fetch('/files');
-  const files = await res.json();
+  let items = [];
+  try { items = await (await fetch('/api/games')).json(); } catch { return; }
   list.innerHTML = '';
-  files.forEach(f => {
+  items.forEach(g => {
     const li = document.createElement('li');
-    li.dataset.name = f.name;
-    const span = document.createElement('span');
-    span.textContent = f.name;          // textContent prevents HTML injection
+    li.dataset.id = g.id;
+    const left = document.createElement('span');
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = g.name; // textContent prevents HTML injection
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = g.type === 'media' ? 'media' : 'game';
+    left.append(label, tag);
     const btn = document.createElement('button');
     btn.textContent = 'Play';
-    btn.onclick = () => playUrl(f.url, f.name);
-    li.append(span, btn);
+    btn.onclick = () => play(g);
+    li.append(left, btn);
     list.appendChild(li);
   });
-  if (!files.length) list.innerHTML = '<li>No files yet. Be the first!</li>';
+  if (!items.length) list.innerHTML = '<li>Nothing here yet. Add the first file!</li>';
+  markPlaying();
 }
 
 loadList();
-setInterval(loadList, 15000); // pick up new uploads from other people
+setInterval(loadList, 15000);
 </script>
 </body>
 </html>
