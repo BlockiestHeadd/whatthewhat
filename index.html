@@ -1,285 +1,91 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>whatthewhat.run.place - Block Builder</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #0f172a;
-      color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      gap: 10px;
-      padding: 12px;
-      touch-action: none;
-      overflow: hidden;
-    }
-    .topbar {
-      width: min(94vw, 520px);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.9rem;
-      color: #cbd5e1;
-    }
-    canvas {
-      width: min(94vw, 520px);
-      height: min(64vh, 420px);
-      background: linear-gradient(#38bdf8 0%, #bae6fd 65%, #e0f2fe 100%);
-      border: 2px solid #334155;
-      border-radius: 12px;
-      display: block;
-    }
-    .hotbar {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-    button {
-      background: #1e293b;
-      color: #f8fafc;
-      border: 2px solid #475569;
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button.active {
-      border-color: #34d399;
-      background: #064e3b;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What The What</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+  button { padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+  #player { width: 100%; margin: 1rem 0; display: none; }
+  #status { color: #666; min-height: 1.5em; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid #ddd; }
+  li.playing { font-weight: bold; }
+</style>
 </head>
 <body>
-  <div class="topbar">
-    <span><strong>whatthewhat.run.place</strong></span>
-    <span id="blockCount">Blocks: 0</span>
-  </div>
+  <h1>Shared Player</h1>
 
-  <canvas id="world" width="520" height="420"></canvas>
+  <button id="addBtn">Add a file</button>
+  <input type="file" id="fileInput" accept="audio/*,video/*" hidden>
+  <div id="status"></div>
 
-  <div class="hotbar" id="hotbar"></div>
+  <video id="player" controls playsinline></video>
 
-  <div class="hotbar">
-    <button id="modeBtn" class="active">Mode: Place</button>
-    <button id="rotLeftBtn">Rotate ◀</button>
-    <button id="rotRightBtn">Rotate ▶</button>
-    <button id="resetBtn">Reset World</button>
-  </div>
+  <h2>Uploaded files</h2>
+  <ul id="list"></ul>
 
-  <script>
-    const canvas = document.getElementById("world");
-    const ctx = canvas.getContext("2d");
-    const hotbar = document.getElementById("hotbar");
-    const blockCountEl = document.getElementById("blockCount");
-    const modeBtn = document.getElementById("modeBtn");
+<script>
+const addBtn = document.getElementById('addBtn');
+const fileInput = document.getElementById('fileInput');
+const statusEl = document.getElementById('status');
+const player = document.getElementById('player');
+const list = document.getElementById('list');
 
-    const SIZE = 8;
-    const STORAGE_KEY = "whatthewhat_voxels_v1";
+addBtn.addEventListener('click', () => fileInput.click());
 
-    const PALETTE = [
-      { id: "grass", label: "Grass", top: "#4ade80", left: "#15803d", right: "#166534" },
-      { id: "dirt", label: "Dirt", top: "#a16207", left: "#713f12", right: "#5c3310" },
-      { id: "stone", label: "Stone", top: "#94a3b8", left: "#64748b", right: "#475569" },
-      { id: "wood", label: "Wood", top: "#d97706", left: "#b45309", right: "#92400e" },
-      { id: "brick", label: "Brick", top: "#f87171", left: "#dc2626", right: "#991b1b" },
-      { id: "water", label: "Water", top: "#38bdf8", left: "#0284c7", right: "#0369a1" }
-    ];
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files[0];
+  if (!file) return;
 
-    let selected = PALETTE[0].id;
-    let mode = "place";
-    let rotation = 0;
-    let blocks = new Map();
-    let drawnFaces = [];
+  // Play it right away on your own device
+  playUrl(URL.createObjectURL(file), file.name);
 
-    function key(x, y, z) {
-      return `${x},${y},${z}`;
-    }
+  // Upload so everyone can play it
+  const form = new FormData();
+  form.append('file', file);
+  statusEl.textContent = 'Uploading...';
+  try {
+    const res = await fetch('/upload', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Upload failed');
+    statusEl.textContent = 'Uploaded!';
+    loadList();
+  } catch (err) {
+    statusEl.textContent = 'Error: ' + err.message;
+  }
+  fileInput.value = '';
+});
 
-    function saveWorld() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(blocks.entries())));
-      blockCountEl.textContent = `Blocks: ${blocks.size}`;
-    }
+function playUrl(url, name) {
+  player.style.display = 'block';
+  player.src = url;
+  player.play().catch(() => {});
+  document.querySelectorAll('li').forEach(li =>
+    li.classList.toggle('playing', li.dataset.name === name));
+}
 
-    function defaultWorld() {
-      blocks = new Map();
-      for (let x = 0; x < SIZE; x++) {
-        for (let z = 0; z < SIZE; z++) {
-          blocks.set(key(x, 0, z), "grass");
-        }
-      }
-      blocks.set(key(3, 1, 3), "wood");
-      blocks.set(key(3, 2, 3), "wood");
-      blocks.set(key(4, 1, 3), "brick");
-      saveWorld();
-    }
+async function loadList() {
+  const res = await fetch('/files');
+  const files = await res.json();
+  list.innerHTML = '';
+  files.forEach(f => {
+    const li = document.createElement('li');
+    li.dataset.name = f.name;
+    const span = document.createElement('span');
+    span.textContent = f.name;          // textContent prevents HTML injection
+    const btn = document.createElement('button');
+    btn.textContent = 'Play';
+    btn.onclick = () => playUrl(f.url, f.name);
+    li.append(span, btn);
+    list.appendChild(li);
+  });
+  if (!files.length) list.innerHTML = '<li>No files yet. Be the first!</li>';
+}
 
-    function loadWorld() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return defaultWorld();
-        const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed) || parsed.length === 0) return defaultWorld();
-        blocks = new Map(parsed);
-        blockCountEl.textContent = `Blocks: ${blocks.size}`;
-      } catch {
-        defaultWorld();
-      }
-    }
-
-    function rotateCoord(x, z) {
-      const m = SIZE - 1;
-      if (rotation === 0) return [x, z];
-      if (rotation === 1) return [m - z, x];
-      if (rotation === 2) return [m - x, m - z];
-      return [z, m - x];
-    }
-
-    const tileW = 28;
-    const tileH = 14;
-    const blockH = 18;
-    const originX = canvas.width / 2;
-    const originY = 185;
-
-    function project(rx, y, rz) {
-      return {
-        x: originX + (rx - rz) * tileW,
-        y: originY + (rx + rz) * tileH - y * blockH
-      };
-    }
-
-    function poly(points, fill) {
-      ctx.beginPath();
-      ctx.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(15,23,42,0.28)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-
-    function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawnFaces = [];
-
-      const list = [];
-      for (const [k, type] of blocks.entries()) {
-        const [x, y, z] = k.split(",").map(Number);
-        const [rx, rz] = rotateCoord(x, z);
-        list.push({ x, y, z, rx, rz, type, depth: rx + rz + y * 0.01 });
-      }
-      list.sort((a, b) => a.depth - b.depth);
-
-      for (const b of list) {
-        const mat = PALETTE.find((p) => p.id === b.type) || PALETTE[0];
-        const pTop = project(b.rx, b.y + 1, b.rz);
-        const pRight = project(b.rx + 1, b.y + 1, b.rz);
-        const pBottom = project(b.rx + 1, b.y + 1, b.rz + 1);
-        const pLeft = project(b.rx, b.y + 1, b.rz + 1);
-
-        const bLeft = { x: pLeft.x, y: pLeft.y + blockH };
-        const bBottom = { x: pBottom.x, y: pBottom.y + blockH };
-        const bRight = { x: pRight.x, y: pRight.y + blockH };
-
-        const topPts = [pTop, pRight, pBottom, pLeft];
-        const leftPts = [pLeft, pBottom, bBottom, bLeft];
-        const rightPts = [pBottom, pRight, bRight, bBottom];
-
-        poly(leftPts, mat.left);
-        poly(rightPts, mat.right);
-        poly(topPts, mat.top);
-
-        drawnFaces.push({ pts: topPts, x: b.x, y: b.y, z: b.z, normal: [0, 1, 0] });
-        drawnFaces.push({ pts: leftPts, x: b.x, y: b.y, z: b.z, normal: [0, 0, 1] });
-        drawnFaces.push({ pts: rightPts, x: b.x, y: b.y, z: b.z, normal: [1, 0, 0] });
-      }
-    }
-
-    function pointInPoly(px, py, pts) {
-      let inside = false;
-      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-        const xi = pts[i].x, yi = pts[i].y;
-        const xj = pts[j].x, yj = pts[j].y;
-        const intersect = ((yi > py) !== (yj > py)) &&
-          (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi);
-        if (intersect) inside = !inside;
-      }
-      return inside;
-    }
-
-    canvas.addEventListener("pointerdown", (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
-      const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
-
-      for (let i = drawnFaces.length - 1; i >= 0; i--) {
-        const f = drawnFaces[i];
-        if (!pointInPoly(px, py, f.pts)) continue;
-
-        if (mode === "break") {
-          if (f.y > 0 || blocks.size > 1) {
-            blocks.delete(key(f.x, f.y, f.z));
-            saveWorld();
-            draw();
-          }
-        } else {
-          const nx = f.x + f.normal[0];
-          const ny = f.y + f.normal[1];
-          const nz = f.z + f.normal[2];
-          if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < 8) {
-            blocks.set(key(nx, ny, nz), selected);
-            saveWorld();
-            draw();
-          }
-        }
-        return;
-      }
-    });
-
-    PALETTE.forEach((mat) => {
-      const btn = document.createElement("button");
-      btn.textContent = mat.label;
-      if (mat.id === selected) btn.classList.add("active");
-      btn.addEventListener("click", () => {
-        selected = mat.id;
-        hotbar.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-      });
-      hotbar.appendChild(btn);
-    });
-
-    modeBtn.addEventListener("click", () => {
-      mode = mode === "place" ? "break" : "place";
-      modeBtn.textContent = mode === "place" ? "Mode: Place" : "Mode: Break";
-    });
-
-    document.getElementById("rotLeftBtn").addEventListener("click", () => {
-      rotation = (rotation + 3) % 4;
-      draw();
-    });
-
-    document.getElementById("rotRightBtn").addEventListener("click", () => {
-      rotation = (rotation + 1) % 4;
-      draw();
-    });
-
-    document.getElementById("resetBtn").addEventListener("click", () => {
-      defaultWorld();
-      draw();
-    });
-
-    loadWorld();
-    draw();
-  </script>
+loadList();
+setInterval(loadList, 15000); // pick up new uploads from other people
+</script>
 </body>
 </html>
