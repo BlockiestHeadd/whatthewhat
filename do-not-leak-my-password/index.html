@@ -351,7 +351,7 @@ async function play(game, tab) {
 
 $('runCode').addEventListener('click', () => {
   if (busy) return;
-  if (!$('code').value.trim()) { setStatus('Error: Paste some HTML code first.', true); return; }
+  if (!$('code').value.trim()) { setStatus('Error: Paste some HTML code first, you mother fucking dumbass.', true); return; }
   const tab = openTab(); // open it now, while the tap still counts
   if (!tab) { setStatus(BLOCKED, true); return; }
   withBusy(async () => {
