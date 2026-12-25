@@ -1,82 +1,234 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="forever.js"></script>
-<script src="sw.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Game Library</title>
+<title>WhatTheWhat</title>
 <style>
-  :root { --bg:#f5f7fb; --card:#fff; --text:#1d2433; --muted:#667085; --accent:#3b6cf6; --bad:#d92d20; --line:#dfe3ec; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#12151c; --card:#1b202b; --text:#e8ecf4; --muted:#9aa4b5; --accent:#6f93ff; --bad:#ff6b62; --line:#2c3342; }
-  }
+  /* To get the black text from the mockups back on the blue parts, change --on-blue to #000 */
+  :root { --blue:#0040a8; --blue-dark:#002d7a; --bg:#110538; --yellow:#f7ef00; --on-blue:#fff; --muted:#c9c2e8; }
   * { box-sizing: border-box; }
-  body { margin: 0 auto; max-width: 960px; padding: 1.5rem 1rem 3rem; font-family: system-ui, -apple-system, sans-serif;
-         background: var(--bg); color: var(--text); }
-  h1 { margin: 0 0 .25rem; }
-  h2 { margin: 0 0 .5rem; font-size: 1.2rem; }
-  .muted { color: var(--muted); font-size: .9rem; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; margin: 1rem 0; }
-  label { display: block; margin: .9rem 0 .35rem; font-weight: 600; }
-  button, input, textarea { font: inherit; }
-  button { padding: .6rem 1rem; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.danger { color: var(--bad); }
-  button:disabled { opacity: .5; cursor: default; }
-  input[type=text], textarea { width: 100%; padding: .6rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-  textarea { font-family: ui-monospace, Menlo, monospace; font-size: .85rem; resize: vertical; }
-  .row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .7rem; }
-  progress { width: 100%; height: 12px; margin-top: .8rem; }
-  #banner { background: #fff3cd; color: #3a2e00; border: 1px solid #e0c36a; border-radius: 8px; padding: .6rem .8rem; margin: 1rem 0; }
-  #status { min-height: 1.4em; margin-top: .6rem; color: var(--muted); }
-  #status.error { color: var(--bad); }
-  ul { list-style: none; padding: 0; margin: 0; }
-  li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
-  li .name { font-weight: 600; }
-  li .actions { display: flex; gap: .4rem; flex-shrink: 0; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--yellow); min-height: 100vh;
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.4; }
+  [hidden] { display: none !important; }
+
+  /* top bar */
+  nav { background: var(--blue); display: flex; flex-wrap: wrap; align-items: stretch; justify-content: space-between; min-height: 64px; }
+  .brand { color: var(--on-blue); font-size: clamp(1.5rem, 3.4vw, 2.3rem); font-weight: 400; text-decoration: none;
+           padding: .4rem 1.25rem; display: flex; align-items: center; white-space: nowrap; }
+  .tabs { display: flex; overflow-x: auto; max-width: 100%; }
+  .tabs a { display: flex; align-items: center; padding: .6rem clamp(.7rem, 1.6vw, 1.2rem); color: var(--on-blue);
+            text-decoration: none; font-size: clamp(1rem, 2vw, 1.3rem); white-space: nowrap; }
+  .tabs a[aria-current="page"] { background: var(--blue-dark); }
+  a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .tabs a:focus-visible { outline-offset: -3px; }
+
+  /* the yellow stripe shows messages */
+  #stripe { background: var(--yellow); color: #000; min-height: 56px; display: flex; align-items: center; justify-content: center;
+            gap: 1rem; padding: .5rem 1rem; text-align: center; font-weight: 600; flex-wrap: wrap; }
+  #stripe.bad { background: #ffb4a8; }
+  #bar { width: min(240px, 60%); height: 12px; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  h1.hero { font-size: clamp(1.8rem, 5vw, 3rem); font-weight: 400; text-align: center; margin: 2.5rem 0 2rem; }
+  h2 { font-weight: 500; font-size: clamp(1.4rem, 3vw, 2rem); margin: 1.5rem 0 1rem; }
+  p { margin: 0 0 .8rem; }
+  .muted { color: var(--muted); }
+
+  .pill { background: var(--yellow); color: #000; border: 0; border-radius: 999px; padding: .8rem 2rem; font: inherit;
+          font-weight: 700; font-size: 1.1rem; cursor: pointer; }
+  .pill.small { padding: .55rem 1.2rem; font-size: 1rem; }
+  .pill:disabled { opacity: .5; cursor: default; }
+  .pill:focus-visible { outline-color: #fff; }
+
+  .field { display: block; width: 100%; background: var(--blue); color: var(--on-blue); border: 0; border-radius: 0; padding: 1rem; font: inherit; }
+  .field::placeholder { color: rgba(255,255,255,.7); }
+  textarea.field { min-height: 260px; font-family: ui-monospace, Menlo, monospace; font-size: .9rem; resize: vertical; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem 3rem; align-items: start; }
+  .two > div { display: flex; flex-direction: column; align-items: center; gap: .8rem; text-align: center; }
+  .two .field { text-align: left; }
+  .step { align-items: stretch !important; text-align: left !important; }
+  .step h2 { margin-top: 0; }
+  .step .pill { align-self: flex-start; }
+  .filename { min-height: 1.4em; font-size: .95rem; color: var(--muted); }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+  .card { background: var(--blue); color: var(--on-blue); padding: 1rem 1.2rem; }
+  .card b { color: var(--yellow); display: block; font-size: 1.1rem; margin-bottom: .2rem; }
+
+  /* game rows */
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; background: var(--blue); color: var(--on-blue);
+         padding: .9rem 1.25rem; margin-bottom: 1rem; max-width: 900px; }
+  .row .info { flex: 1 1 180px; min-width: 0; }
+  .row .nm { font-size: 1.5rem; overflow-wrap: anywhere; }
+  .row .sub { font-size: .85rem; color: var(--muted); }
+  .row .btns { display: flex; flex-wrap: wrap; gap: .8rem; }
+  .editor { background: var(--blue-dark); color: var(--on-blue); max-width: 900px; padding: 1rem 1.25rem; margin: -.4rem 0 1rem; display: grid; gap: .8rem; }
+  .editor .field { background: var(--blue); }
+  .editor textarea.field { min-height: 200px; }
+  .editor .btns { display: flex; flex-wrap: wrap; gap: .8rem; }
+  .empty { background: var(--blue); color: var(--on-blue); padding: 1.2rem 1.4rem; max-width: 900px; }
+  .empty a { color: var(--yellow); }
+  .rank { font-size: 1.1rem; color: var(--yellow); min-width: 2.2rem; }
+
+  /* AI chat */
+  .chat { max-width: 760px; margin: 0 auto; }
+  #log { margin: 1.5rem 0 1rem; }
+  .msg { padding: .8rem 1rem; margin: .7rem 0; overflow-wrap: anywhere; border-radius: 14px; }
+  .msg.user { background: var(--yellow); color: #000; margin-left: 15%; white-space: pre-wrap; }
+  .msg.ai { background: var(--blue); color: var(--on-blue); margin-right: 5%; }
+  .msg.ai .para { white-space: pre-wrap; margin: 0 0 .6rem; }
+  .msg.ai .para:last-child { margin-bottom: 0; }
+  .msg.err { background: #5a1740; color: #fff; }
+  .code { margin: .6rem 0; }
+  .code pre { background: #001a4d; color: #fff; padding: .8rem; overflow: auto; border-radius: 8px; margin: 0 0 .5rem; max-height: 340px;
+              font-size: .85rem; white-space: pre; }
+  .code .btns { display: flex; gap: .6rem; flex-wrap: wrap; }
+  .askrow { display: flex; gap: .8rem; align-items: flex-end; }
+  .askrow .field { min-height: 56px; height: 90px; resize: vertical; font-family: inherit; font-size: 1rem; }
+  .chips { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; margin: 1rem 0 0; }
+  .chip { background: transparent; color: var(--yellow); border: 2px solid var(--yellow); border-radius: 999px; padding: .4rem 1rem; font: inherit; cursor: pointer; }
+  .adminbox { max-width: 900px; margin-bottom: 1rem; }
+
+  @media (max-width: 760px) {
+    .two { grid-template-columns: 1fr; }
+    .msg.user { margin-left: 5%; }
+    .row .btns .pill { padding: .55rem 1.2rem; }
+  }
 </style>
 </head>
 <body>
-  <h1>Game Library</h1>
-  <p class="muted">Games you add are saved on this device. Nothing is uploaded anywhere.</p>
-  <div id="banner" hidden></div>
-
-  <section class="card">
-    <h2>Add a game</h2>
-    <label for="gameName">Name (optional)</label>
-    <input id="gameName" type="text" maxlength="60" placeholder="For example: Eaglercraft">
-
-    <div class="row">
-      <button id="pickBtn" class="primary">Choose a .zip or .html file</button>
-      <input type="file" id="fileInput" hidden>
+  <nav aria-label="Main">
+    <a class="brand" href="#home">WhatTheWhat</a>
+    <div class="tabs">
+      <a href="#home" data-view="home">Home</a>
+      <a href="#games" data-view="games">My games</a>
+      <a href="#add" data-view="add">Add a game</a>
+      <a href="#online" data-view="online">Online games</a>
+      <a href="#ai" data-view="ai">AI</a>
     </div>
+  </nav>
+  <div id="stripe" role="status" aria-live="polite"><span id="stripeText"></span><progress id="bar" max="100" value="0" hidden></progress></div>
 
-    <label for="code">...or paste HTML code</label>
-    <textarea id="code" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Paste a full HTML page here"></textarea>
-    <div class="row">
-      <button id="saveCode">Add to library</button>
-      <button id="runCode">Run without saving</button>
-    </div>
+  <main>
+    <!-- HOME -->
+    <section id="view-home" hidden>
+      <h1 class="hero">Welcome to WhatTheWhat games!</h1>
+      <div class="two">
+        <div>
+          <p>Try it out! Add a file here!</p>
+          <button id="homeFileBtn" class="pill">Add a file</button>
+          <input type="file" id="homeFile" hidden>
+          <div id="homeFileName" class="filename"></div>
+          <button id="homePlay" class="pill small">Play it</button>
+        </div>
+        <div>
+          <p>Or, paste in HTML code</p>
+          <textarea id="homeCode" class="field" placeholder="HTML code goes here..." spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="HTML code"></textarea>
+        </div>
+      </div>
+      <h2>How it works</h2>
+      <div class="cards">
+        <div class="card"><b>1. Add a game</b>Add a .zip or .html file, or paste HTML code. It is saved on this device.</div>
+        <div class="card"><b>2. Play it</b>Find it in My games and press Play. It opens in a new tab.</div>
+        <div class="card"><b>3. Share it</b>Press Upload to put it in Online games so everyone can play it.</div>
+      </div>
+      <p class="muted" style="margin-top:1rem">Stuck? Ask the AI. Safari can erase saved website data if you don't visit for about a week, so come back now and then.</p>
+    </section>
 
-    <progress id="bar" max="100" value="0" hidden></progress>
-    <div id="status"></div>
-  </section>
+    <!-- MY GAMES -->
+    <section id="view-games" hidden>
+      <h2 class="sr" style="position:absolute;left:-9999px">My games</h2>
+      <div id="gamesList"></div>
+      <p id="storage" class="muted"></p>
+    </section>
 
-  <h2>Your games</h2>
-  <ul id="list"><li>Loading...</li></ul>
-  <p class="muted">Play opens the game in a new tab. If nothing opens, allow pop-ups for this site in your browser settings.</p>
-  <p id="storage" class="muted"></p>
-  <p class="muted">Safari can erase saved website data if you don't visit for about a week. Open this page now and then, or use Share &rarr; Add to Home Screen to keep your games.</p>
+    <!-- ADD A GAME -->
+    <section id="view-add" hidden>
+      <div class="two">
+        <div class="step">
+          <h2>Step 1: Insert code/file</h2>
+          <button id="addFileBtn" class="pill">Add a file</button>
+          <input type="file" id="addFile" hidden>
+          <div id="addFileName" class="filename"></div>
+          <textarea id="addCode" class="field" placeholder="HTML code goes here..." spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="HTML code"></textarea>
+        </div>
+        <div class="step">
+          <h2>Step 2: Name your game</h2>
+          <input id="addName" class="field" type="text" maxlength="60" aria-label="Game name" autocomplete="off">
+          <h2 style="margin-top:2rem">Step 3: Add to your profile</h2>
+          <button id="addSave" class="pill">Save to “My games”</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ONLINE GAMES -->
+    <section id="view-online" hidden>
+      <div id="adminBox" class="adminbox" hidden>
+        <input id="adminPw" class="field" type="password" placeholder="Admin password (shows Delete buttons)" aria-label="Admin password">
+      </div>
+      <div id="onlineList"></div>
+    </section>
+
+    <!-- AI -->
+    <section id="view-ai" hidden>
+      <div class="chat">
+        <h1 class="hero" style="margin-bottom:1rem">Hello, got any problems<br>or want to make a game?</h1>
+        <div id="log" aria-live="polite"></div>
+        <div class="askrow">
+          <textarea id="ask" class="field" placeholder="Type here..." aria-label="Ask the AI"></textarea>
+          <button id="send" class="pill">Send</button>
+        </div>
+        <div class="chips" id="chips">
+          <button class="chip" type="button">Why can't I open a game?</button>
+          <button class="chip" type="button">Make me a simple snake game in HTML</button>
+          <button class="chip" type="button">How do I add a .zip game?</button>
+        </div>
+      </div>
+    </section>
+  </main>
 
 <script>
+// ============================================================================
+//  PUT YOUR SERVER'S ADDRESS HERE (between the quotes), for example:
+//  const SERVER_URL = 'https://whatthewhat-server.onrender.com';
+//  Leave it empty and the site still works for your own games; only
+//  "Online games", Upload and the AI page need the server.
+// ============================================================================
+const SERVER_URL = '';
+
+const SERVER = SERVER_URL.replace(/\/+$/, '');
 const $ = id => document.getElementById(id);
+const mb = n => (n / 1048576).toFixed(1);
 const MAX_ZIP_BYTES = 300 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 500 * 1024 * 1024;
 const MAX_FILES = 10000;
-const mb = n => (n / 1048576).toFixed(1);
+const ZIP_EXT = /\.zip$/i, HTML_EXT = /\.html?$/i;
 
-// ==== ZIP START ====  (reads .zip files right in the browser, no libraries)
+function fmtTime(s) {
+  s = Math.max(0, Math.round(s));
+  if (s >= 3600) return Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+  if (s >= 60) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  return s + ' s';
+}
+
+// ---- The yellow message stripe ----
+let sayTimer = null;
+function say(msg, kind) { // kind: 'ok' (fades), 'bad' (error), 'busy' (stays until replaced)
+  clearTimeout(sayTimer);
+  $('stripeText').textContent = msg || '';
+  $('stripe').classList.toggle('bad', kind === 'bad');
+  if (!msg || kind !== 'busy') $('bar').hidden = true;
+  if (msg && kind !== 'busy') sayTimer = setTimeout(() => say(''), kind === 'bad' ? 20000 : 9000);
+}
+function progress(frac) {
+  if (frac == null) { $('bar').hidden = true; return; }
+  $('bar').hidden = false; $('bar').value = Math.round(frac * 100);
+}
+
+// ==== ZIP READER START ====  (opens .zip files in the browser, no libraries)
 function cleanPath(name) {
   const parts = name.replace(/\\/g, '/').split('/').filter(p => p && p !== '.');
   if (!parts.length || parts.some(p => p === '..')) return null;
@@ -84,7 +236,6 @@ function cleanPath(name) {
   if (path.startsWith('__MACOSX/') || /(^|\/)\.DS_Store$/.test(path)) return null;
   return path;
 }
-
 function parseZip(buffer) {
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
@@ -118,7 +269,6 @@ function parseZip(buffer) {
   }
   return { buffer, entries };
 }
-
 async function inflateRaw(raw) {
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
@@ -126,7 +276,6 @@ async function inflateRaw(raw) {
   writer.close().catch(() => {});
   return new Uint8Array(await new Response(ds.readable).arrayBuffer());
 }
-
 async function extractEntry(zip, e) {
   const view = new DataView(zip.buffer);
   const bytes = new Uint8Array(zip.buffer);
@@ -137,16 +286,63 @@ async function extractEntry(zip, e) {
   if (e.method === 8) return inflateRaw(raw);
   throw new Error('This zip uses a compression type I cannot read.');
 }
-
 function pickEntry(paths) {
-  const html = paths.filter(p => /\.html?$/i.test(p));
+  const html = paths.filter(p => HTML_EXT.test(p));
   if (!html.length) return null;
   const depth = p => p.split('/').length;
   const byDepth = (a, b) => depth(a) - depth(b) || a.length - b.length;
   const indexes = html.filter(p => /(^|\/)index\.html?$/i.test(p)).sort(byDepth);
   return (indexes.length ? indexes : html.sort(byDepth))[0];
 }
-// ==== ZIP END ====
+// ==== ZIP READER END ====
+
+// ==== ZIP WRITER START ====  (packs a game into a .zip so it can be uploaded)
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function deflateRaw(data) {
+  const cs = new CompressionStream('deflate-raw');
+  const w = cs.writable.getWriter();
+  w.write(data).catch(() => {});
+  w.close().catch(() => {});
+  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+}
+async function buildZip(files) { // files: [{ path, data: Uint8Array }]
+  if (files.length >= 65535) throw new Error('Too many files to upload.');
+  const enc = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0;
+  const canDeflate = typeof CompressionStream !== 'undefined';
+  for (const f of files) {
+    const name = enc.encode(f.path);
+    const crc = crc32(f.data);
+    let data = f.data, method = 0;
+    if (canDeflate && f.data.length > 64) {
+      try { const d = await deflateRaw(f.data); if (d.length < f.data.length) { data = d; method = 8; } } catch {}
+    }
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, method, true);
+    lh.setUint16(12, 0x21, true); lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, f.data.length, true);
+    lh.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true);
+    ch.setUint16(14, 0x21, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, f.data.length, true);
+    ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + data.length;
+    if (offset > 0xF0000000) throw new Error('This game is too big to upload.');
+  }
+  const cdSize = central.reduce((s, p) => s + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+// ==== ZIP WRITER END ====
 
 const MIME = {
   html: 'text/html', htm: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css',
@@ -162,7 +358,7 @@ function mimeFor(path) {
   return /^(text\/|application\/json|image\/svg)/.test(t) ? t + '; charset=utf-8' : t;
 }
 
-// ---- Storage (the browser's IndexedDB) ----
+// ---- Saving games in this browser (IndexedDB) ----
 const DB_NAME = 'game-library';
 let dbp = null;
 function getDb() {
@@ -182,7 +378,6 @@ function getDb() {
   }
   return dbp;
 }
-
 async function run(stores, mode, work) {
   const db = await getDb();
   return new Promise((resolve, reject) => {
@@ -194,39 +389,39 @@ async function run(stores, mode, work) {
     t.onabort = () => reject(t.error || new Error('Storage is full'));
   });
 }
-
 const putFile = (key, rec) => run(['files'], 'readwrite', t => t.objectStore('files').put(rec, key));
 const putGame = meta => run(['games'], 'readwrite', t => t.objectStore('games').put(meta));
 const removeGame = id => run(['games', 'files'], 'readwrite', t => {
   t.objectStore('games').delete(id);
   t.objectStore('files').delete(IDBKeyRange.bound(id + '/', id + '/\uffff'));
 });
-const listGames = () => run(['games'], 'readonly', (t, set) => {
-  const req = t.objectStore('games').getAll();
-  req.onsuccess = () => set(req.result);
+const listGames = () => run(['games'], 'readonly', (t, set) => { const r = t.objectStore('games').getAll(); r.onsuccess = () => set(r.result); });
+const getGame = id => run(['games'], 'readonly', (t, set) => { const r = t.objectStore('games').get(id); r.onsuccess = () => set(r.result); });
+const getFileRec = key => run(['files'], 'readonly', (t, set) => { const r = t.objectStore('files').get(key); r.onsuccess = () => set(r.result); });
+const getGameFiles = id => run(['files'], 'readonly', (t, set) => {
+  const s = t.objectStore('files'), range = IDBKeyRange.bound(id + '/', id + '/\uffff');
+  let keys, vals;
+  const done = () => { if (keys && vals) set(keys.map((k, i) => ({ path: k.slice(id.length + 1), rec: vals[i] }))); };
+  s.getAllKeys(range).onsuccess = e => { keys = e.target.result; done(); };
+  s.getAll(range).onsuccess = e => { vals = e.target.result; done(); };
 });
 
-// ---- UI helpers ----
-function setStatus(msg, isError) {
-  $('status').textContent = msg;
-  $('status').className = isError ? 'error' : '';
-}
-function showBanner(msg) { $('banner').textContent = msg; $('banner').hidden = false; }
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
-
 function friendly(err) {
   if (err && err.name === 'QuotaExceededError') return new Error('Not enough storage left on this device for this game.');
   return err instanceof Error ? err : new Error(String(err));
 }
 
-// The service worker lets saved games load like real web pages.
+// The helper file (sw.js) lets saved games open like real web pages.
 const swReady = ('serviceWorker' in navigator)
   ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready)
-  : Promise.reject(new Error('no service worker'));
-swReady.catch(() => showBanner(
-  "Saved games can't run in this tab. Open this page in a normal (not private) Safari or Chrome tab, over https."));
+  : Promise.reject(new Error('this browser has no service worker support'));
+let swError = '';
+swReady.catch(err => {
+  swError = (err && err.message) || String(err);
+  say("Saved games can't open here. Reason: " + swError, 'bad');
+});
 
-// ---- Saving a game ----
 // items: [{ path, get: async () => Uint8Array }]
 async function saveGame(name, items, opts = {}) {
   if (!items.length) throw new Error('That file is empty.');
@@ -236,10 +431,9 @@ async function saveGame(name, items, opts = {}) {
   items.forEach(i => { i.path = i.path.slice(strip.length); });
   const entry = pickEntry(items.map(i => i.path));
   if (!entry) throw new Error('No .html page found inside. A game needs an index.html (or any .html page).');
-
   const id = opts.id || newId();
   let total = 0, done = 0;
-  $('bar').hidden = false; $('bar').value = 0;
+  progress(0);
   try {
     for (const item of items) {
       const data = await item.get();
@@ -247,90 +441,55 @@ async function saveGame(name, items, opts = {}) {
       if (total > MAX_UNPACKED_BYTES) throw new Error('This game is too big to store (over 500 MB unpacked).');
       await putFile(id + '/' + item.path, { type: mimeFor(item.path), data });
       done++;
-      $('bar').value = (done / items.length) * 100;
-      if (done % 5 === 0 || done === items.length) setStatus('Saving game: ' + done + ' of ' + items.length + ' files...');
+      progress(done / items.length);
+      if (done % 5 === 0 || done === items.length) say('Saving "' + name + '": ' + done + ' of ' + items.length + ' files...', 'busy');
     }
     const meta = { id, name, entry, size: total, files: items.length, added: Date.now() };
+    if (opts.online) meta.online = opts.online;
     if (!opts.temp) await putGame(meta);
     return meta;
   } catch (err) {
     await removeGame(id).catch(() => {});
     throw friendly(err);
   } finally {
-    $('bar').hidden = true;
+    progress(null);
   }
-}
-
-function nameFor(fallback) {
-  return ($('gameName').value.trim() || fallback).slice(0, 60);
 }
 
 async function itemsFromFile(file) {
-  if (/\.zip$/i.test(file.name)) {
+  if (ZIP_EXT.test(file.name)) {
     if (file.size > MAX_ZIP_BYTES) throw new Error('That zip is over 300 MB.');
     if (typeof DecompressionStream === 'undefined') throw new Error('This browser is too old to open zip files. Update iPadOS/Safari or use Chrome.');
-    setStatus('Reading ' + file.name + '...');
+    say('Reading ' + file.name + '...', 'busy');
     const zip = parseZip(await file.arrayBuffer());
     return zip.entries.map(e => ({ path: e.path, get: () => extractEntry(zip, e) }));
   }
-  if (/\.html?$/i.test(file.name)) {
+  if (HTML_EXT.test(file.name)) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     return [{ path: 'index.html', get: async () => bytes }];
   }
   throw new Error('Please choose a .zip or .html file.');
+}
+function codeItems(code) {
+  if (!code.trim()) throw new Error('Paste some HTML code first.');
+  const bytes = new TextEncoder().encode(code);
+  return [{ path: 'index.html', get: async () => bytes }];
 }
 
 let busy = false;
 async function withBusy(fn) {
   if (busy) return;
   busy = true;
-  document.querySelectorAll('#pickBtn, #saveCode, #runCode').forEach(b => { b.disabled = true; });
   try { await fn(); }
-  catch (e) { setStatus('Error: ' + (e && e.message || e), true); }
-  finally {
-    busy = false;
-    document.querySelectorAll('#pickBtn, #saveCode, #runCode').forEach(b => { b.disabled = false; });
-  }
+  catch (e) { say('Error: ' + (e && e.message || e), 'bad'); }
+  finally { busy = false; progress(null); }
 }
 
-$('pickBtn').addEventListener('click', () => { if (!busy) $('fileInput').click(); });
-
-$('fileInput').addEventListener('change', () => {
-  const file = $('fileInput').files[0];
-  $('fileInput').value = '';
-  if (!file) return;
-  withBusy(async () => {
-    const items = await itemsFromFile(file);
-    const meta = await saveGame(nameFor(file.name.replace(/\.[^.]+$/, '')), items);
-    $('gameName').value = '';
-    setStatus('Added "' + meta.name + '". Press Play below to open it in a new tab.');
-    askPersist();
-    await refresh();
-  });
-});
-
-function codeItems() {
-  const code = $('code').value;
-  if (!code.trim()) throw new Error('Paste some HTML code first.');
-  const bytes = new TextEncoder().encode(code);
-  return [{ path: 'index.html', get: async () => bytes }];
-}
-
-$('saveCode').addEventListener('click', () => withBusy(async () => {
-  const meta = await saveGame(nameFor('Pasted game'), codeItems());
-  $('gameName').value = ''; $('code').value = '';
-  setStatus('Added "' + meta.name + '". Press Play below to open it in a new tab.');
-  askPersist();
-  await refresh();
-}));
-
-// ---- Playing (every game opens in its own tab) ----
+// ---- Playing local games (each opens in its own tab) ----
 function playUrl(id, entry) {
   return new URL('play/' + id + '/' + entry.split('/').map(encodeURIComponent).join('/'), location.href).href;
 }
-
-// Browsers only allow a new tab that opens straight from a tap, so it opens first
-// and the game is loaded into it a moment later.
+// A new tab only opens straight from a tap, so it opens first and the game loads into it a moment later.
 function openTab() {
   try {
     const tab = window.open('about:blank', '_blank');
@@ -338,84 +497,376 @@ function openTab() {
     return tab;
   } catch { return null; }
 }
-
-const BLOCKED = 'Your browser blocked the new tab. Allow pop-ups for this site, then press Play again.';
-
+const BLOCKED = 'Your browser blocked the new tab. Allow pop-ups (iPad: Settings, Apps, Safari, Block Pop-ups), then press Play again.';
 async function play(game, tab) {
   tab = tab || openTab();
-  if (!tab) { setStatus(BLOCKED, true); return; }
-  setStatus('');
+  if (!tab) { say(BLOCKED, 'bad'); return; }
+  say('');
   try { await swReady; }
-  catch { tab.close(); setStatus("Can't play here: saved games need a normal tab over https.", true); return; }
+  catch { tab.close(); say("Can't play here. Reason: " + swError, 'bad'); return; }
   tab.location.href = playUrl(game.id, game.entry);
 }
 
-$('runCode').addEventListener('click', () => {
+// "Try it out" on Home: run without saving
+let homeFile = null;
+$('homeFileBtn').addEventListener('click', () => $('homeFile').click());
+$('homeFile').addEventListener('change', () => {
+  homeFile = $('homeFile').files[0] || null;
+  $('homeFile').value = '';
+  $('homeFileName').textContent = homeFile ? 'Chosen: ' + homeFile.name : '';
+});
+$('homePlay').addEventListener('click', () => {
   if (busy) return;
-  if (!$('code').value.trim()) { setStatus('Error: Paste some HTML code first, you mother fucking dumbass.', true); return; }
+  const code = $('homeCode').value;
+  if (!homeFile && !code.trim()) { say('Add a file or paste some HTML code first.', 'bad'); return; }
   const tab = openTab(); // open it now, while the tap still counts
-  if (!tab) { setStatus(BLOCKED, true); return; }
+  if (!tab) { say(BLOCKED, 'bad'); return; }
   withBusy(async () => {
     try {
-      const items = codeItems();
+      const items = homeFile ? await itemsFromFile(homeFile) : codeItems(code);
       await removeGame('tmp');
       const meta = await saveGame('Test run', items, { id: 'tmp', temp: true });
-      setStatus('');
       await play(meta, tab);
     } catch (e) { tab.close(); throw e; }
   });
 });
 
-// ---- The list ----
-async function refresh() {
+// ---- Add a game ----
+let addFile = null;
+$('addFileBtn').addEventListener('click', () => $('addFile').click());
+$('addFile').addEventListener('change', () => {
+  addFile = $('addFile').files[0] || null;
+  $('addFile').value = '';
+  $('addFileName').textContent = addFile ? 'Chosen: ' + addFile.name : '';
+  if (addFile && !$('addName').value.trim()) $('addName').value = addFile.name.replace(/\.[^.]+$/, '').slice(0, 60);
+});
+$('addSave').addEventListener('click', () => withBusy(async () => {
+  const code = $('addCode').value;
+  if (!addFile && !code.trim()) throw new Error('Add a file or paste some HTML code first (Step 1).');
+  const items = addFile ? await itemsFromFile(addFile) : codeItems(code);
+  const name = ($('addName').value.trim() || (addFile ? addFile.name.replace(/\.[^.]+$/, '') : 'My game')).slice(0, 60);
+  const meta = await saveGame(name, items);
+  addFile = null; $('addFileName').textContent = ''; $('addName').value = ''; $('addCode').value = '';
+  say('Saved "' + meta.name + '" to My games.', 'ok');
+  try { navigator.storage.persist(); } catch {}
+  location.hash = '#games';
+}));
+
+// ---- My games ----
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function pill(text, small, onclick) { const b = el('button', 'pill' + (small ? ' small' : ''), text); b.type = 'button'; b.onclick = onclick; return b; }
+
+async function refreshGames() {
+  const box = $('gamesList');
   let games;
-  try { games = await listGames(); }
-  catch (e) { $('list').innerHTML = ''; const li = document.createElement('li'); li.textContent = e.message; $('list').appendChild(li); return; }
-  games = games.filter(g => g.id !== 'tmp').sort((a, b) => b.added - a.added);
-  const list = $('list');
-  list.innerHTML = '';
-  games.forEach(g => {
-    const li = document.createElement('li');
-    const info = document.createElement('div');
-    const name = document.createElement('div');
-    name.className = 'name';
-    name.textContent = g.name; // textContent keeps pasted names from running as code
-    const sub = document.createElement('div');
-    sub.className = 'muted';
-    sub.textContent = mb(g.size) + ' MB, ' + g.files + (g.files === 1 ? ' file' : ' files');
-    info.append(name, sub);
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    const playBtn = document.createElement('button');
-    playBtn.className = 'primary';
-    playBtn.textContent = 'Play';
-    playBtn.onclick = () => play(g);
-    const delBtn = document.createElement('button');
-    delBtn.className = 'danger';
-    delBtn.textContent = 'Delete';
-    delBtn.onclick = async () => {
+  try { games = (await listGames()).filter(g => g.id !== 'tmp').sort((a, b) => b.added - a.added); }
+  catch (e) { box.replaceChildren(el('div', 'empty', e.message)); return; }
+  box.replaceChildren();
+  if (!games.length) {
+    const d = el('div', 'empty', 'No games yet. ');
+    const a = el('a', null, 'Add your first game'); a.href = '#add';
+    d.append(a, '.');
+    box.append(d);
+  }
+  for (const g of games) {
+    const holder = document.createElement('div');
+    const row = el('div', 'row');
+    const info = el('div', 'info');
+    info.append(el('div', 'nm', g.name), el('div', 'sub', mb(g.size) + ' MB, ' + g.files + (g.files === 1 ? ' file' : ' files')));
+    const btns = el('div', 'btns');
+    const upBtn = pill(g.online ? 'Online ✓' : 'Upload', false, () => uploadGame(g, upBtn));
+    if (g.online) upBtn.disabled = true;
+    btns.append(pill('Play', false, () => play(g)), pill('Edit', false, () => toggleEditor(g, holder)), upBtn);
+    row.append(info, btns);
+    holder.append(row);
+    box.append(holder);
+  }
+  showStorage();
+}
+
+async function toggleEditor(g, holder) {
+  const old = holder.querySelector('.editor');
+  if (old) { old.remove(); return; }
+  const ed = el('div', 'editor');
+  const nameIn = el('input', 'field'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.value = g.name; nameIn.setAttribute('aria-label', 'Game name');
+  ed.append(el('label', null, 'Name'), nameIn);
+  let codeIn = null, original = '';
+  if (g.files === 1 && HTML_EXT.test(g.entry)) {
+    const rec = await getFileRec(g.id + '/' + g.entry);
+    if (rec) {
+      original = new TextDecoder().decode(rec.data);
+      codeIn = el('textarea', 'field'); codeIn.value = original; codeIn.spellcheck = false; codeIn.setAttribute('aria-label', 'Game code');
+      ed.append(el('label', null, 'Code'), codeIn);
+    }
+  } else ed.append(el('div', 'muted', 'This game has several files, so only the name can be changed here.'));
+  const btns = el('div', 'btns');
+  btns.append(
+    pill('Save changes', true, () => withBusy(async () => {
+      const name = nameIn.value.trim().slice(0, 60) || g.name;
+      const latest = await getGame(g.id);
+      if (!latest) throw new Error('That game is gone.');
+      if (codeIn && codeIn.value !== original) {
+        if (!codeIn.value.trim()) throw new Error('The code can’t be empty.');
+        const data = new TextEncoder().encode(codeIn.value);
+        await putFile(g.id + '/' + g.entry, { type: mimeFor(g.entry), data });
+        latest.size = data.length;
+      }
+      latest.name = name;
+      await putGame(latest);
+      say('Saved changes to "' + name + '".', 'ok');
+      await refreshGames();
+    })),
+    pill('Delete game', true, () => withBusy(async () => {
       if (!confirm('Delete "' + g.name + '" from this device?')) return;
       await removeGame(g.id);
-      refresh();
-    };
-    actions.append(playBtn, delBtn);
-    li.append(info, actions);
-    list.appendChild(li);
-  });
-  if (!games.length) list.innerHTML = '<li>No games yet. Add your first one above.</li>';
-  showStorage();
+      say('Deleted "' + g.name + '".', 'ok');
+      await refreshGames();
+    })),
+    pill('Cancel', true, () => ed.remove())
+  );
+  ed.append(btns);
+  holder.append(ed);
+  nameIn.focus();
 }
 
 async function showStorage() {
   try {
     const e = await navigator.storage.estimate();
-    $('storage').textContent = 'Storage used: ' + mb(e.usage) + ' MB' +
-      (e.quota ? ' of about ' + Math.round(e.quota / 1048576) + ' MB available.' : '.');
+    $('storage').textContent = 'Storage used: ' + mb(e.usage) + ' MB' + (e.quota ? ' of about ' + Math.round(e.quota / 1048576) + ' MB available.' : '.');
   } catch {}
 }
-function askPersist() { try { navigator.storage.persist(); } catch {} }
 
-refresh();
+// ---- Talking to the server ----
+const NO_SERVER = 'The server isn’t connected yet. Whoever runs this site needs to put the server address in SERVER_URL at the top of the script in index.html.';
+function withTimeout(ms) { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return { signal: c.signal, done: () => clearTimeout(t) }; }
+async function serverJson(path, opts = {}, ms = 70000) {
+  if (!SERVER) throw new Error(NO_SERVER);
+  const to = withTimeout(ms);
+  try {
+    const r = await fetch(SERVER + path, Object.assign({}, opts, { signal: to.signal }));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'The server said no (error ' + r.status + ').');
+    return data;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('The server took too long. Try again in a minute.');
+    if (e instanceof TypeError) throw new Error("Can't reach the server. It may be asleep: wait a minute and try again.");
+    throw e;
+  } finally { to.done(); }
+}
+let uploadPassword = '';
+try { uploadPassword = sessionStorage.getItem('wtw-upload-pw') || ''; } catch {}
+
+// Upload one of your games to Online games.
+async function uploadGame(g, btn) {
+  if (busy) return;
+  await withBusy(async () => {
+    const cfg = await serverJson('/api/config', {}, 70000);
+    if (!confirm('Upload "' + g.name + '" to Online games? Everyone will be able to play and download it.')) return;
+    if (cfg.uploadPasswordRequired && !uploadPassword) {
+      uploadPassword = prompt('Upload password:') || '';
+      if (!uploadPassword) return;
+    }
+    say('Packing "' + g.name + '"...', 'busy');
+    const files = await getGameFiles(g.id);
+    const zip = await buildZip(files.map(f => ({ path: f.path, data: f.rec.data instanceof Uint8Array ? f.rec.data : new Uint8Array(f.rec.data) })));
+    if (zip.size > cfg.maxUploadMb * 1048576) throw new Error('This game is ' + mb(zip.size) + ' MB. The server accepts up to ' + cfg.maxUploadMb + ' MB.');
+    const fd = new FormData();
+    fd.append('name', g.name);
+    fd.append('file', zip, 'game.zip');
+    const result = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', SERVER + '/api/games');
+      xhr.setRequestHeader('x-upload-password', uploadPassword);
+      xhr.timeout = 0;
+      const t0 = Date.now();
+      xhr.upload.onprogress = e => {
+        if (!e.lengthComputable) return;
+        const secs = (Date.now() - t0) / 1000, speed = secs > 0 ? e.loaded / secs : 0;
+        const left = speed > 0 ? (e.total - e.loaded) / speed : 0;
+        progress(e.loaded / e.total);
+        say('Uploading "' + g.name + '": ' + Math.round(e.loaded / e.total * 100) + '% (' + mb(e.loaded) + ' of ' + mb(e.total) + ' MB' +
+          (speed && e.loaded < e.total ? ', about ' + fmtTime(left) + ' left' : '') + ')', 'busy');
+      };
+      xhr.upload.onload = () => { progress(null); say('Upload finished. The server is unpacking it...', 'busy'); };
+      xhr.onload = () => {
+        let data = {}; try { data = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status === 200 && data.ok) resolve(data);
+        else { if (xhr.status === 401) { uploadPassword = ''; try { sessionStorage.removeItem('wtw-upload-pw'); } catch {} } reject(new Error(data.error || 'Upload failed (error ' + xhr.status + ').')); }
+      };
+      xhr.onerror = () => reject(new Error("Can't reach the server. It may be asleep: wait a minute and try again."));
+      xhr.send(fd);
+    });
+    try { sessionStorage.setItem('wtw-upload-pw', uploadPassword); } catch {}
+    const latest = await getGame(g.id);
+    if (latest) { latest.online = result.id; await putGame(latest); }
+    say('Uploaded "' + g.name + '"! Find it in Online games.', 'ok');
+    await refreshGames();
+  });
+}
+
+// ---- Online games ----
+let adminPw = '';
+let onlineLoading = 0;
+async function loadOnline() {
+  const box = $('onlineList');
+  const token = ++onlineLoading;
+  $('adminBox').hidden = !new URLSearchParams(location.search).has('admin');
+  if (!SERVER) { box.replaceChildren(el('div', 'empty', NO_SERVER)); return; }
+  box.replaceChildren(el('div', 'empty', 'Loading online games...'));
+  const wake = setTimeout(() => { if (token === onlineLoading) box.replaceChildren(el('div', 'empty', 'Waking up the server... this can take up to a minute the first time.')); }, 4000);
+  let list;
+  try { list = await serverJson('/api/games'); }
+  catch (e) { clearTimeout(wake); if (token === onlineLoading) box.replaceChildren(el('div', 'empty', e.message)); return; }
+  clearTimeout(wake);
+  if (token !== onlineLoading) return;
+  box.replaceChildren();
+  if (!list.length) box.append(el('div', 'empty', 'No online games yet. Be the first: press Upload on a game in My games.'));
+  list.forEach((g, i) => {
+    const row = el('div', 'row');
+    row.append(el('div', 'rank', '#' + (i + 1)));
+    const info = el('div', 'info');
+    info.append(el('div', 'nm', g.name), el('div', 'sub', g.plays + (g.plays === 1 ? ' play' : ' plays') + ' · ' + g.downloads + (g.downloads === 1 ? ' download' : ' downloads') + ' · ' + mb(g.size) + ' MB'));
+    const btns = el('div', 'btns');
+    btns.append(pill('Play', false, () => playOnline(g)), pill('Download', false, e => downloadOnline(g, e.currentTarget)));
+    if (!$('adminBox').hidden && adminPw) btns.append(pill('Delete', true, () => adminDelete(g)));
+    row.append(info, btns);
+    box.append(row);
+  });
+}
+$('adminPw').addEventListener('input', () => { adminPw = $('adminPw').value; });
+$('adminPw').addEventListener('change', loadOnline);
+
+function playOnline(g) {
+  const tab = window.open(SERVER + g.play, '_blank');
+  if (!tab) { say(BLOCKED, 'bad'); return; }
+  try { tab.opener = null; } catch {}
+  fetch(SERVER + '/api/games/' + g.id + '/play', { method: 'POST', keepalive: true }).catch(() => {});
+}
+
+function downloadOnline(g, btn) {
+  if (busy) return;
+  withBusy(async () => {
+    btn.disabled = true;
+    try {
+      const buf = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', SERVER + '/api/games/' + g.id + '/download');
+        xhr.responseType = 'arraybuffer';
+        xhr.onprogress = e => { if (e.lengthComputable) { progress(e.loaded / e.total); say('Downloading "' + g.name + '": ' + Math.round(e.loaded / e.total * 100) + '%', 'busy'); } };
+        xhr.onload = () => xhr.status === 200 ? resolve(xhr.response) : reject(new Error('Download failed (error ' + xhr.status + ').'));
+        xhr.onerror = () => reject(new Error("Can't reach the server. Try again in a minute."));
+        xhr.send();
+      });
+      progress(null);
+      let items;
+      if (g.kind === 'zip') {
+        if (typeof DecompressionStream === 'undefined') throw new Error('This browser is too old to open zip files.');
+        const zip = parseZip(buf);
+        items = zip.entries.map(e => ({ path: e.path, get: () => extractEntry(zip, e) }));
+      } else items = [{ path: 'index.html', get: async () => new Uint8Array(buf) }];
+      const meta = await saveGame(g.name, items, { online: g.id });
+      say('Saved "' + meta.name + '" to My games.', 'ok');
+    } finally { btn.disabled = false; }
+  });
+}
+
+async function adminDelete(g) {
+  if (!confirm('Delete "' + g.name + '" from the server for everyone?')) return;
+  try {
+    await serverJson('/api/games/' + g.id, { method: 'DELETE', headers: { 'x-admin-password': adminPw } });
+    say('Deleted "' + g.name + '" from Online games.', 'ok');
+  } catch (e) { say('Error: ' + e.message, 'bad'); }
+  loadOnline();
+}
+
+// ---- AI helper ----
+const chat = [];
+let asking = false;
+function copyText(text, btn) {
+  const done = () => { const o = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = o; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
+  function fallback() {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch { say('Could not copy. Press and hold the code to copy it.', 'bad'); }
+    ta.remove();
+  }
+}
+function looksLikeHtml(lang, code) { return /^html?$/i.test(lang) || /^\s*<!doctype html|^\s*<html/i.test(code); }
+function renderAi(container, text) {
+  const re = /```([\w+-]*)\n([\s\S]*?)```/g;
+  let last = 0, m;
+  const para = s => { s = s.trim(); if (s) container.append(el('div', 'para', s)); };
+  while ((m = re.exec(text))) {
+    para(text.slice(last, m.index));
+    const code = m[2].replace(/\n$/, '');
+    const wrap = el('div', 'code');
+    wrap.append(el('pre', null, code));
+    const btns = el('div', 'btns');
+    btns.append(pill('Copy', true, e => copyText(code, e.currentTarget)));
+    if (looksLikeHtml(m[1], code)) {
+      btns.append(pill('Add to My games', true, () => withBusy(async () => {
+        const title = (/<title>([^<]{1,60})<\/title>/i.exec(code) || [])[1];
+        const meta = await saveGame((title || 'AI game').trim(), codeItems(code));
+        say('Saved "' + meta.name + '" to My games.', 'ok');
+        try { navigator.storage.persist(); } catch {}
+      })));
+    }
+    wrap.append(btns);
+    container.append(wrap);
+    last = re.lastIndex;
+  }
+  para(text.slice(last));
+}
+function addMsg(kind, text) {
+  const d = el('div', 'msg ' + (kind === 'user' ? 'user' : 'ai') + (kind === 'err' ? ' err' : ''));
+  if (kind === 'ai') renderAi(d, text); else d.textContent = text;
+  $('log').append(d);
+  d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  return d;
+}
+async function ask(text) {
+  text = (text || '').trim();
+  if (!text || asking) return;
+  if (!SERVER) { addMsg('err', NO_SERVER); return; }
+  asking = true; $('send').disabled = true; $('ask').value = '';
+  $('chips').hidden = true;
+  chat.push({ role: 'user', content: text });
+  addMsg('user', text);
+  const wait = addMsg('ai', 'Thinking...');
+  try {
+    const data = await serverJson('/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chat }) }, 120000);
+    wait.remove();
+    chat.push({ role: 'assistant', content: data.reply });
+    addMsg('ai', data.reply);
+  } catch (e) {
+    wait.remove();
+    chat.pop(); // let them try the same question again
+    addMsg('err', e.message);
+  } finally { asking = false; $('send').disabled = false; }
+}
+$('send').addEventListener('click', () => ask($('ask').value));
+$('ask').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask($('ask').value); } });
+document.querySelectorAll('#chips .chip').forEach(c => c.addEventListener('click', () => ask(c.textContent)));
+
+// ---- Pages ----
+const VIEWS = ['home', 'games', 'add', 'online', 'ai'];
+const TITLES = { home: 'Home', games: 'My games', add: 'Add a game', online: 'Online games', ai: 'AI' };
+function route() {
+  let v = location.hash.replace('#', '') || 'home';
+  if (!VIEWS.includes(v)) v = 'home';
+  VIEWS.forEach(n => { $('view-' + n).hidden = n !== v; });
+  document.querySelectorAll('.tabs a').forEach(a => {
+    if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  document.title = TITLES[v] + ' - WhatTheWhat';
+  window.scrollTo(0, 0);
+  if (v === 'games') refreshGames();
+  if (v === 'online') loadOnline();
+}
+window.addEventListener('hashchange', route);
+route();
 </script>
 </body>
 </html>
