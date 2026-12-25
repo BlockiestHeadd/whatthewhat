@@ -3,10 +3,8 @@
   WhatTheWhat server
   - Online games: people upload a .zip or .html game, everyone can play or download it
   - Popularity: plays and downloads are counted, the list is sorted by them
-  - AI helper: answers questions and writes game code (uses your Anthropic API key)
 
-  Settings are environment variables (see the list below). Only ANTHROPIC_API_KEY is
-  needed for the AI page; everything else has a safe default.
+  Settings are environment variables (see the list below). Everything has a safe default.
 */
 const express = require('express');
 const multer = require('multer');
@@ -27,11 +25,6 @@ const MAX_UNPACKED_BYTES = (Number(env.MAX_UNPACKED_MB) || 300) * 1048576;
 const MAX_FILES = 5000;
 const MAX_GAMES = Number(env.MAX_GAMES) || 200;
 const UPLOADS_PER_HOUR = Number(env.UPLOADS_PER_HOUR) || 6;              // per person (IP address)
-const AI_KEY = env.ANTHROPIC_API_KEY || '';
-const AI_MODEL = env.AI_MODEL || 'claude-sonnet-5-5';
-const AI_URL = env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1/messages';
-const AI_DAILY_LIMIT = Number(env.AI_DAILY_LIMIT) || 500;                // all people together, per day
-const AI_PER_10_MIN = Number(env.AI_PER_10_MIN) || 15;                   // per person (IP address)
 
 const GAMES = path.join(DATA_DIR, 'games');       // unpacked games: games/<id>/...
 const ORIG = path.join(DATA_DIR, 'originals');    // the file as it was uploaded (used for Download)
@@ -73,7 +66,6 @@ function limiter(max, windowMs) {
   };
 }
 const uploadLimit = limiter(UPLOADS_PER_HOUR, 60 * 60 * 1000);
-const aiLimit = limiter(AI_PER_10_MIN, 10 * 60 * 1000);
 
 // Count a play or download once per person per game per 10 minutes.
 const counted = new Map();
@@ -83,13 +75,6 @@ function countOnce(req, id, kind) {
   if (counted.has(key)) return false;
   counted.set(key, Date.now());
   return true;
-}
-
-let aiDay = '', aiUsed = 0;
-function aiBudgetLeft() {
-  const day = new Date().toISOString().slice(0, 10);
-  if (day !== aiDay) { aiDay = day; aiUsed = 0; }
-  return aiUsed < AI_DAILY_LIMIT;
 }
 
 // Unpack a zip, refusing paths that escape the folder and zips that are too big.
@@ -164,7 +149,6 @@ app.get('/api/config', (req, res) => {
   res.json({
     ok: true,
     uploadPasswordRequired: !!UPLOAD_PASSWORD,
-    aiEnabled: !!AI_KEY,
     maxUploadMb: Math.round(MAX_UPLOAD_BYTES / 1048576)
   });
 });
@@ -267,67 +251,6 @@ app.delete('/api/games/:id', (req, res) => {
 // The unpacked games, played straight from here.
 app.use('/play', (req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); },
   compression(), express.static(GAMES, { maxAge: '7d', immutable: true }));
-
-// ---- The AI helper ----
-const SYSTEM_PROMPT = `You are the helper on WhatTheWhat, a website where people keep browser games on their own device and can share them online. Talk simply and kindly (many users are young) and keep answers short unless you are writing code. Stay on topic: the website, its games, making simple web games, and basic web help.
-
-How the site works (use this to troubleshoot):
-- "Add a game" saves a .zip file, an .html file, or pasted HTML code into "My games". Games are saved on this device only (in the browser's storage). Nothing is uploaded unless the person presses Upload.
-- A .zip must contain an .html page. index.html is best. Folders inside are fine. It must be a web game that works on its own: if it loads files from other websites, it may not work.
-- Play opens the game in a new tab. If nothing opens: on an iPad go to Settings, Apps, Safari and turn off "Block Pop-ups".
-- If Play says it can't play: the file sw.js must sit in the same folder as the site's index.html, and the site must use https. Private tabs don't work.
-- Safari can erase saved website data if the site isn't visited for about a week. Clearing website data deletes My games.
-- "Online games" are games other people uploaded, sorted by popularity. Play opens it online, Download saves a copy into My games. The first load can take up to a minute while the server wakes up.
-- Edit (in My games) can rename a game, change the code of a one-file game, or delete it.
-
-If someone asks for a game, reply with ONE complete game in a single \`\`\`html code block: one self-contained file, no external libraries or links, works with touch and keyboard, sized to fit a tablet screen. Make sure the code is complete and correct, and never say you tested it. After the code, add 2 or 3 short sentences: copy the code, open "Add a game", paste it, name it, press Save. If you don't know why something isn't working, say so and suggest the next thing to try.`;
-
-function cleanMessages(input) {
-  if (!Array.isArray(input)) return null;
-  const out = [];
-  for (const m of input.slice(-20)) {
-    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') return null;
-    const text = m.content.trim().slice(0, 8000);
-    if (!text) continue;
-    if (out.length && out[out.length - 1].role === m.role) out[out.length - 1].content += '\n\n' + text; // roles must alternate
-    else out.push({ role: m.role, content: text });
-  }
-  while (out.length && out[0].role !== 'user') out.shift();
-  if (!out.length || out[out.length - 1].role !== 'user') return null;
-  return out;
-}
-
-app.post('/api/ai', express.json({ limit: '200kb' }), async (req, res) => {
-  if (!AI_KEY) return res.status(503).json({ error: 'The AI helper is not set up yet.' });
-  const messages = cleanMessages(req.body && req.body.messages);
-  if (!messages) return res.status(400).json({ error: 'Send a message first.' });
-  if (!aiLimit(req.ip)) return res.status(429).json({ error: 'You are asking a lot of questions. Please wait a few minutes and try again.' });
-  if (!aiBudgetLeft()) return res.status(429).json({ error: "The AI helper has reached its limit for today. Try again tomorrow." });
-  aiUsed++;
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 90000);
-  try {
-    const r = await fetch(AI_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: AI_MODEL, max_tokens: 4096, system: SYSTEM_PROMPT, messages }),
-      signal: abort.signal
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      console.error('AI error', r.status, JSON.stringify(data).slice(0, 300));
-      return res.status(502).json({ error: 'The AI had a problem. Please try again in a minute.' });
-    }
-    const reply = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    if (!reply) return res.status(502).json({ error: 'The AI sent an empty answer. Please try again.' });
-    res.json({ reply });
-  } catch (err) {
-    console.error('AI request failed', err && err.message);
-    res.status(502).json({ error: err && err.name === 'AbortError' ? 'The AI took too long. Please try again.' : 'Could not reach the AI. Please try again.' });
-  } finally {
-    clearTimeout(timer);
-  }
-});
 
 app.use((err, req, res, next) => {
   const msg = err.code === 'LIMIT_FILE_SIZE' ? 'That file is over ' + Math.round(MAX_UPLOAD_BYTES / 1048576) + ' MB'
