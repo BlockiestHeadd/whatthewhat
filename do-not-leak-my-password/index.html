@@ -73,28 +73,10 @@
   .empty a { color: var(--yellow); }
   .rank { font-size: 1.1rem; color: var(--yellow); min-width: 2.2rem; }
 
-  /* AI chat */
-  .chat { max-width: 760px; margin: 0 auto; }
-  #log { margin: 1.5rem 0 1rem; }
-  .msg { padding: .8rem 1rem; margin: .7rem 0; overflow-wrap: anywhere; border-radius: 14px; }
-  .msg.user { background: var(--yellow); color: #000; margin-left: 15%; white-space: pre-wrap; }
-  .msg.ai { background: var(--blue); color: var(--on-blue); margin-right: 5%; }
-  .msg.ai .para { white-space: pre-wrap; margin: 0 0 .6rem; }
-  .msg.ai .para:last-child { margin-bottom: 0; }
-  .msg.err { background: #5a1740; color: #fff; }
-  .code { margin: .6rem 0; }
-  .code pre { background: #001a4d; color: #fff; padding: .8rem; overflow: auto; border-radius: 8px; margin: 0 0 .5rem; max-height: 340px;
-              font-size: .85rem; white-space: pre; }
-  .code .btns { display: flex; gap: .6rem; flex-wrap: wrap; }
-  .askrow { display: flex; gap: .8rem; align-items: flex-end; }
-  .askrow .field { min-height: 56px; height: 90px; resize: vertical; font-family: inherit; font-size: 1rem; }
-  .chips { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; margin: 1rem 0 0; }
-  .chip { background: transparent; color: var(--yellow); border: 2px solid var(--yellow); border-radius: 999px; padding: .4rem 1rem; font: inherit; cursor: pointer; }
   .adminbox { max-width: 900px; margin-bottom: 1rem; }
 
   @media (max-width: 760px) {
     .two { grid-template-columns: 1fr; }
-    .msg.user { margin-left: 5%; }
     .row .btns .pill { padding: .55rem 1.2rem; }
   }
 </style>
@@ -107,7 +89,6 @@
       <a href="#games" data-view="games">My games</a>
       <a href="#add" data-view="add">Add a game</a>
       <a href="#online" data-view="online">Online games</a>
-      <a href="#ai" data-view="ai">AI</a>
     </div>
   </nav>
   <div id="stripe" role="status" aria-live="polite"><span id="stripeText"></span><progress id="bar" max="100" value="0" hidden></progress></div>
@@ -135,7 +116,7 @@
         <div class="card"><b>2. Play it</b>Find it in My games and press Play. It opens in a new tab.</div>
         <div class="card"><b>3. Share it</b>Press Upload to put it in Online games so everyone can play it.</div>
       </div>
-      <p class="muted" style="margin-top:1rem">Stuck? Ask the AI. Safari can erase saved website data if you don't visit for about a week, so come back now and then.</p>
+      <p class="muted" style="margin-top:1rem">Safari can erase saved website data if you don't visit for about a week, so come back now and then.</p>
     </section>
 
     <!-- MY GAMES -->
@@ -172,22 +153,6 @@
       <div id="onlineList"></div>
     </section>
 
-    <!-- AI -->
-    <section id="view-ai" hidden>
-      <div class="chat">
-        <h1 class="hero" style="margin-bottom:1rem">Hello, got any problems<br>or want to make a game?</h1>
-        <div id="log" aria-live="polite"></div>
-        <div class="askrow">
-          <textarea id="ask" class="field" placeholder="Type here..." aria-label="Ask the AI"></textarea>
-          <button id="send" class="pill">Send</button>
-        </div>
-        <div class="chips" id="chips">
-          <button class="chip" type="button">Why can't I open a game?</button>
-          <button class="chip" type="button">Make me a simple snake game in HTML</button>
-          <button class="chip" type="button">How do I add a .zip game?</button>
-        </div>
-      </div>
-    </section>
   </main>
 
 <script>
@@ -195,9 +160,9 @@
 //  PUT YOUR SERVER'S ADDRESS HERE (between the quotes), for example:
 //  const SERVER_URL = 'https://whatthewhat-server.onrender.com';
 //  Leave it empty and the site still works for your own games; only
-//  "Online games", Upload and the AI page need the server.
+//  "Online games" and Upload need the server.
 // ============================================================================
-const SERVER_URL = '';
+const SERVER_URL = 'https://whatthewhat-server.onrender.com';
 
 const SERVER = SERVER_URL.replace(/\/+$/, '');
 const $ = id => document.getElementById(id);
@@ -779,80 +744,9 @@ async function adminDelete(g) {
   loadOnline();
 }
 
-// ---- AI helper ----
-const chat = [];
-let asking = false;
-function copyText(text, btn) {
-  const done = () => { const o = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = o; }, 1500); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
-  else fallback();
-  function fallback() {
-    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.append(ta); ta.select();
-    try { document.execCommand('copy'); done(); } catch { say('Could not copy. Press and hold the code to copy it.', 'bad'); }
-    ta.remove();
-  }
-}
-function looksLikeHtml(lang, code) { return /^html?$/i.test(lang) || /^\s*<!doctype html|^\s*<html/i.test(code); }
-function renderAi(container, text) {
-  const re = /```([\w+-]*)\n([\s\S]*?)```/g;
-  let last = 0, m;
-  const para = s => { s = s.trim(); if (s) container.append(el('div', 'para', s)); };
-  while ((m = re.exec(text))) {
-    para(text.slice(last, m.index));
-    const code = m[2].replace(/\n$/, '');
-    const wrap = el('div', 'code');
-    wrap.append(el('pre', null, code));
-    const btns = el('div', 'btns');
-    btns.append(pill('Copy', true, e => copyText(code, e.currentTarget)));
-    if (looksLikeHtml(m[1], code)) {
-      btns.append(pill('Add to My games', true, () => withBusy(async () => {
-        const title = (/<title>([^<]{1,60})<\/title>/i.exec(code) || [])[1];
-        const meta = await saveGame((title || 'AI game').trim(), codeItems(code));
-        say('Saved "' + meta.name + '" to My games.', 'ok');
-        try { navigator.storage.persist(); } catch {}
-      })));
-    }
-    wrap.append(btns);
-    container.append(wrap);
-    last = re.lastIndex;
-  }
-  para(text.slice(last));
-}
-function addMsg(kind, text) {
-  const d = el('div', 'msg ' + (kind === 'user' ? 'user' : 'ai') + (kind === 'err' ? ' err' : ''));
-  if (kind === 'ai') renderAi(d, text); else d.textContent = text;
-  $('log').append(d);
-  d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  return d;
-}
-async function ask(text) {
-  text = (text || '').trim();
-  if (!text || asking) return;
-  if (!SERVER) { addMsg('err', NO_SERVER); return; }
-  asking = true; $('send').disabled = true; $('ask').value = '';
-  $('chips').hidden = true;
-  chat.push({ role: 'user', content: text });
-  addMsg('user', text);
-  const wait = addMsg('ai', 'Thinking...');
-  try {
-    const data = await serverJson('/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chat }) }, 120000);
-    wait.remove();
-    chat.push({ role: 'assistant', content: data.reply });
-    addMsg('ai', data.reply);
-  } catch (e) {
-    wait.remove();
-    chat.pop(); // let them try the same question again
-    addMsg('err', e.message);
-  } finally { asking = false; $('send').disabled = false; }
-}
-$('send').addEventListener('click', () => ask($('ask').value));
-$('ask').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask($('ask').value); } });
-document.querySelectorAll('#chips .chip').forEach(c => c.addEventListener('click', () => ask(c.textContent)));
-
 // ---- Pages ----
-const VIEWS = ['home', 'games', 'add', 'online', 'ai'];
-const TITLES = { home: 'Home', games: 'My games', add: 'Add a game', online: 'Online games', ai: 'AI' };
+const VIEWS = ['home', 'games', 'add', 'online'];
+const TITLES = { home: 'Home', games: 'My games', add: 'Add a game', online: 'Online games' };
 function route() {
   let v = location.hash.replace('#', '') || 'home';
   if (!VIEWS.includes(v)) v = 'home';
