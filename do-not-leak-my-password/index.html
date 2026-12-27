@@ -29,11 +29,28 @@
   a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
   .tabs a:focus-visible { outline-offset: -3px; }
 
-  /* the yellow stripe shows messages */
-  #stripe { background: var(--yellow); color: #000; min-height: 56px; display: flex; align-items: center; justify-content: center;
-            gap: 1rem; padding: .5rem 1rem; text-align: center; font-weight: 600; flex-wrap: wrap; }
-  #stripe.bad { background: #ffb4a8; }
+  /* yellow bar: sign up / log in */
+  #stripe { background: var(--yellow); color: #000; min-height: 56px; display: flex; align-items: center; gap: .8rem;
+            padding: .5rem 1.25rem; font-weight: 600; flex-wrap: wrap; }
+  #stripe .who { margin-right: .4rem; }
+  #stripe .pill { background: #000; color: var(--yellow); }
+  #stripe .pill:focus-visible { outline-color: var(--blue); }
+  /* messages and errors show at the bottom of the screen */
+  #msgbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--yellow); color: #000; display: flex; align-items: center;
+            justify-content: center; gap: 1rem; padding: .8rem 1rem; text-align: center; font-weight: 600; flex-wrap: wrap;
+            box-shadow: 0 -4px 14px rgba(0,0,0,.5); }
+  #msgbar.bad { background: #ffb4a8; }
+  #msgbar[hidden] { display: none; }
   #bar { width: min(240px, 60%); height: 12px; }
+  /* sign up / log in window */
+  #authBack { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+  #authBack[hidden] { display: none; }
+  #authBox { background: var(--bg); border: 3px solid var(--yellow); max-width: 420px; width: 100%; padding: 1.5rem; }
+  #authBox h2 { margin-top: 0; }
+  #authBox label { display: block; margin: .8rem 0 .3rem; }
+  #authErr { color: #ffb4a8; min-height: 1.4em; margin: .6rem 0; font-weight: 600; }
+  #authBox .btns { display: flex; gap: .8rem; flex-wrap: wrap; }
+  .by { color: var(--yellow); }
 
   main { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
   h1.hero { font-size: clamp(1.8rem, 5vw, 3rem); font-weight: 400; text-align: center; margin: 2.5rem 0 2rem; }
@@ -98,7 +115,19 @@
       <a href="#online" data-view="online">Online games</a>
     </div>
   </nav>
-  <div id="stripe" role="status" aria-live="polite"><span id="stripeText"></span><progress id="bar" max="100" value="0" hidden></progress></div>
+  <div id="stripe"></div>
+  <div id="msgbar" role="status" aria-live="polite" hidden><span id="stripeText"></span><progress id="bar" max="100" value="0" hidden></progress></div>
+  <div id="authBack" hidden>
+    <form id="authBox" role="dialog" aria-modal="true" aria-labelledby="authTitle" autocomplete="on">
+      <h2 id="authTitle">Log in</h2>
+      <label for="authUser">Username</label>
+      <input id="authUser" class="field" type="text" maxlength="20" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <label for="authPw">Password</label>
+      <input id="authPw" class="field" type="password" maxlength="100" autocomplete="current-password">
+      <div id="authErr" role="alert"></div>
+      <div class="btns"><button id="authGo" class="pill" type="submit">Log in</button><button id="authCancel" class="pill" type="button">Cancel</button></div>
+    </form>
+  </div>
 
   <main>
     <!-- HOME -->
@@ -186,18 +215,19 @@ function fmtTime(s) {
   return s + ' s';
 }
 
-// ---- The yellow message stripe ----
+// ---- Messages (bottom of the screen) ----
 let sayTimer = null;
 function say(msg, kind) { // kind: 'ok' (fades), 'bad' (error), 'busy' (stays until replaced)
   clearTimeout(sayTimer);
   $('stripeText').textContent = msg || '';
-  $('stripe').classList.toggle('bad', kind === 'bad');
+  $('msgbar').classList.toggle('bad', kind === 'bad');
+  $('msgbar').hidden = !msg;
   if (!msg || kind !== 'busy') $('bar').hidden = true;
   if (msg && kind !== 'busy') sayTimer = setTimeout(() => say(''), kind === 'bad' ? 20000 : 9000);
 }
 function progress(frac) {
   if (frac == null) { $('bar').hidden = true; return; }
-  $('bar').hidden = false; $('bar').value = Math.round(frac * 100);
+  $('msgbar').hidden = false; $('bar').hidden = false; $('bar').value = Math.round(frac * 100);
 }
 
 // ==== ZIP READER START ====  (opens .zip files in the browser, no libraries)
@@ -677,6 +707,7 @@ async function uploadGame(g, btn) {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', SERVER + '/api/games');
       xhr.setRequestHeader('x-upload-password', uploadPassword);
+      if (token()) xhr.setRequestHeader('authorization', 'Bearer ' + token());
       xhr.timeout = 0;
       const t0 = Date.now();
       xhr.upload.onprogress = e => {
@@ -704,6 +735,64 @@ async function uploadGame(g, btn) {
   });
 }
 
+// ---- Sign up / log in ----
+let me = '';
+const token = () => { try { return localStorage.getItem('wtw-token') || ''; } catch { return ''; } };
+function setSession(tok, name) {
+  try { if (tok) { localStorage.setItem('wtw-token', tok); localStorage.setItem('wtw-user', name); } else { localStorage.removeItem('wtw-token'); localStorage.removeItem('wtw-user'); } } catch {}
+  me = tok ? name : '';
+  renderAuthBar();
+}
+function renderAuthBar() {
+  const bar = $('stripe');
+  bar.replaceChildren();
+  if (me) bar.append(el('span', 'who', 'Signed in as ' + me), pill('Log out', true, () => { setSession('', ''); say('You are logged out.', 'ok'); if (!$('view-online').hidden) loadOnline(); }));
+  else bar.append(pill('Sign up', true, () => openAuth('signup')), pill('Login', true, () => openAuth('login')));
+}
+let authMode = 'login';
+function openAuth(mode) {
+  authMode = mode;
+  const up = mode === 'signup';
+  $('authTitle').textContent = up ? 'Sign up' : 'Log in';
+  $('authGo').textContent = up ? 'Sign up' : 'Log in';
+  $('authPw').autocomplete = up ? 'new-password' : 'current-password';
+  $('authErr').textContent = up ? 'Pick a username (3 to 20 letters, numbers, - or _) and a password (6 or more characters). Don’t reuse a password from somewhere else.' : '';
+  $('authErr').style.color = up ? 'var(--on-blue)' : '';
+  $('authBack').hidden = false;
+  $('authUser').focus();
+}
+function closeAuth() { $('authBack').hidden = true; $('authPw').value = ''; }
+$('authCancel').addEventListener('click', closeAuth);
+$('authBack').addEventListener('click', e => { if (e.target === $('authBack')) closeAuth(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('authBack').hidden) closeAuth(); });
+$('authBox').addEventListener('submit', async e => {
+  e.preventDefault();
+  const go = $('authGo');
+  if (go.disabled) return;
+  const showErr = t => { $('authErr').textContent = t; $('authErr').style.color = ''; };
+  const username = $('authUser').value.trim(), password = $('authPw').value;
+  if (!username || !password) { showErr('Type a username and a password.'); return; }
+  if (!SERVER) { showErr(NO_SERVER); return; }
+  go.disabled = true; showErr('Please wait... if the server was asleep this can take a minute.'); $('authErr').style.color = 'var(--on-blue)';
+  try {
+    const r = await serverJson('/api/' + authMode, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) });
+    setSession(r.token, r.username);
+    closeAuth(); $('authUser').value = '';
+    say((authMode === 'signup' ? 'Welcome, ' : 'Welcome back, ') + r.username + '!', 'ok');
+    if (!$('view-online').hidden) loadOnline();
+  } catch (err) { showErr(err.message); }
+  finally { go.disabled = false; }
+});
+async function startAuth() {
+  let name = ''; try { name = localStorage.getItem('wtw-user') || ''; } catch {}
+  me = token() ? name : '';
+  renderAuthBar();
+  if (me && SERVER) {
+    try { await serverJson('/api/me', { headers: { authorization: 'Bearer ' + token() } }); }
+    catch (e) { if (e.message === 'Not logged in') { setSession('', ''); say('You were logged out. Please log in again.', 'ok'); } }
+  }
+}
+
 // ---- Online games ----
 let adminPw = '';
 let onlineLoading = 0;
@@ -725,10 +814,11 @@ async function loadOnline() {
     const row = el('div', 'row');
     row.append(el('div', 'rank', '#' + (i + 1)));
     const info = el('div', 'info');
-    info.append(el('div', 'nm', g.name), el('div', 'sub', g.plays + (g.plays === 1 ? ' play' : ' plays') + ' · ' + g.downloads + (g.downloads === 1 ? ' download' : ' downloads') + ' · ' + mb(g.size) + ' MB'));
+    info.append(el('div', 'nm', g.name), el('div', 'sub', (g.by ? 'by ' + g.by + ' · ' : '') + g.plays + (g.plays === 1 ? ' play' : ' plays') + ' · ' + g.downloads + (g.downloads === 1 ? ' download' : ' downloads') + ' · ' + mb(g.size) + ' MB'));
     const btns = el('div', 'btns');
-    btns.append(pill('Play', false, () => playOnline(g)), pill('Download', false, e => downloadOnline(g, e.currentTarget)));
-    if (!$('adminBox').hidden && adminPw) btns.append(pill('Delete', true, () => adminDelete(g)));
+    btns.append(pill('Play', false, () => playOnline(g)), pill('Download', false, () => downloadOnline(g)));
+    if (g.by && me && g.by.toLowerCase() === me.toLowerCase()) btns.append(pill('Delete', true, () => adminDelete(g, true)));
+    else if (!$('adminBox').hidden && adminPw) btns.append(pill('Delete', true, () => adminDelete(g)));
     row.append(info, btns);
     box.append(row);
   });
@@ -743,37 +833,21 @@ function playOnline(g) {
   fetch(SERVER + '/api/games/' + g.id + '/play', { method: 'POST', keepalive: true }).catch(() => {});
 }
 
-function downloadOnline(g, btn) {
-  if (busy) return;
-  withBusy(async () => {
-    btn.disabled = true;
-    try {
-      const buf = await new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('GET', SERVER + '/api/games/' + g.id + '/download');
-        xhr.responseType = 'arraybuffer';
-        xhr.onprogress = e => { if (e.lengthComputable) { progress(e.loaded / e.total); say('Downloading "' + g.name + '": ' + Math.round(e.loaded / e.total * 100) + '%', 'busy'); } };
-        xhr.onload = () => xhr.status === 200 ? resolve(xhr.response) : reject(new Error('Download failed (error ' + xhr.status + ').'));
-        xhr.onerror = () => reject(new Error("Can't reach the server. Try again in a minute."));
-        xhr.send();
-      });
-      progress(null);
-      let items;
-      if (g.kind === 'zip') {
-        if (typeof DecompressionStream === 'undefined') throw new Error('This browser is too old to open zip files.');
-        const zip = parseZip(buf);
-        items = zip.entries.map(e => ({ path: e.path, get: () => extractEntry(zip, e) }));
-      } else items = [{ path: 'index.html', get: async () => new Uint8Array(buf) }];
-      const meta = await saveGame(g.name, items, { online: g.id });
-      say('Saved "' + meta.name + '" to My games.', 'ok');
-    } finally { btn.disabled = false; }
-  });
+// Saves the game to the device as a file (a .zip or .html). The server marks it as a download,
+// so the page stays where it is and Safari shows its own download progress.
+function downloadOnline(g) {
+  say('Starting the download of "' + g.name + '"... if the server was asleep this can take a minute.', 'ok');
+  const a = document.createElement('a');
+  a.href = SERVER + '/api/games/' + encodeURIComponent(g.id) + '/download';
+  a.download = '';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(loadOnline, 4000); // refresh the download counts
 }
 
-async function adminDelete(g) {
+async function adminDelete(g, own) {
   if (!confirm('Delete "' + g.name + '" from the server for everyone?')) return;
   try {
-    await serverJson('/api/games/' + g.id, { method: 'DELETE', headers: { 'x-admin-password': adminPw } });
+    await serverJson('/api/games/' + g.id, { method: 'DELETE', headers: own ? { authorization: 'Bearer ' + token() } : { 'x-admin-password': adminPw } });
     say('Deleted "' + g.name + '" from Online games.', 'ok');
   } catch (e) { say('Error: ' + e.message, 'bad'); }
   loadOnline();
@@ -796,6 +870,7 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+startAuth();
 </script>
 </body>
 </html>
