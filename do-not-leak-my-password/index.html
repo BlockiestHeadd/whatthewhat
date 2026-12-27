@@ -45,6 +45,8 @@
           font-weight: 700; font-size: 1.1rem; cursor: pointer; }
   .pill.small { padding: .55rem 1.2rem; font-size: 1rem; }
   .pill:disabled { opacity: .5; cursor: default; }
+  .pill.trash { padding: .55rem .8rem; display: inline-flex; align-items: center; justify-content: center; background: #ff5a6e; }
+  .pill.trash svg { width: 1.5rem; height: 1.5rem; display: block; }
   .pill:focus-visible { outline-color: #fff; }
 
   .field { display: block; width: 100%; background: var(--blue); color: var(--on-blue); border: 0; border-radius: 0; padding: 1rem; font: inherit; }
@@ -544,14 +546,46 @@ async function refreshGames() {
     const info = el('div', 'info');
     info.append(el('div', 'nm', g.name), el('div', 'sub', mb(g.size) + ' MB, ' + g.files + (g.files === 1 ? ' file' : ' files')));
     const btns = el('div', 'btns');
-    const upBtn = pill(g.online ? 'Online ✓' : 'Upload', false, () => uploadGame(g, upBtn));
-    if (g.online) upBtn.disabled = true;
-    btns.append(pill('Play', false, () => play(g)), pill('Edit', false, () => toggleEditor(g, holder)), upBtn);
+    const upBtn = pill(g.online ? 'Checking...' : 'Upload', false, () => uploadGame(g, upBtn));
+    if (g.online) { upBtn.disabled = true; upBtn.dataset.gid = g.id; }
+    const trash = pill('', false, () => deleteGame(g));
+    trash.classList.add('trash'); trash.title = 'Delete'; trash.setAttribute('aria-label', 'Delete ' + g.name);
+    trash.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 10v6M14 10v6"/></svg>';
+    btns.append(pill('Play', false, () => play(g)), pill('Edit', false, () => toggleEditor(g, holder)), upBtn, trash);
     row.append(info, btns);
     holder.append(row);
     box.append(holder);
   }
   showStorage();
+  checkOnline(games);
+}
+
+// Ask the server which of my uploaded games it still has (free servers sometimes lose them).
+let checkToken = 0;
+async function checkOnline(games) {
+  const mine = games.filter(g => g.online);
+  if (!mine.length) return;
+  const token = ++checkToken;
+  const btnFor = g => document.querySelector('#gamesList button[data-gid="' + g.id + '"]');
+  let list = null;
+  if (SERVER) { try { list = await serverJson('/api/games'); } catch {} }
+  if (token !== checkToken) return;
+  for (const g of mine) {
+    const b = btnFor(g);
+    if (!list) { if (b) b.textContent = 'Online ✓'; continue; } // couldn't ask: keep what we knew
+    if (list.some(x => x.id === g.online)) { if (b) b.textContent = 'Online ✓'; continue; }
+    try { const latest = await getGame(g.id); if (latest) { delete latest.online; await putGame(latest); g.online = null; } } catch {}
+    if (b) { b.textContent = 'Upload'; b.disabled = false; delete b.dataset.gid; }
+  }
+}
+
+async function deleteGame(g) {
+  if (!confirm('Are you sure you want to delete?\n\n"' + g.name + '" will be removed from this device.')) return;
+  await withBusy(async () => {
+    await removeGame(g.id);
+    say('Deleted "' + g.name + '".', 'ok');
+    await refreshGames();
+  });
 }
 
 async function toggleEditor(g, holder) {
@@ -563,7 +597,9 @@ async function toggleEditor(g, holder) {
   let codeIn = null, original = '';
   if (g.files === 1 && HTML_EXT.test(g.entry)) {
     const rec = await getFileRec(g.id + '/' + g.entry);
-    if (rec) {
+    if (rec && rec.data.length > 1500000) {
+      ed.append(el('div', 'muted', 'This game’s code is too big to show here, so only the name can be changed.'));
+    } else if (rec) {
       original = new TextDecoder().decode(rec.data);
       codeIn = el('textarea', 'field'); codeIn.value = original; codeIn.spellcheck = false; codeIn.setAttribute('aria-label', 'Game code');
       ed.append(el('label', null, 'Code'), codeIn);
@@ -584,12 +620,6 @@ async function toggleEditor(g, holder) {
       latest.name = name;
       await putGame(latest);
       say('Saved changes to "' + name + '".', 'ok');
-      await refreshGames();
-    })),
-    pill('Delete game', true, () => withBusy(async () => {
-      if (!confirm('Delete "' + g.name + '" from this device?')) return;
-      await removeGame(g.id);
-      say('Deleted "' + g.name + '".', 'ok');
       await refreshGames();
     })),
     pill('Cancel', true, () => ed.remove())
